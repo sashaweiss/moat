@@ -6,7 +6,7 @@ public enum GitAccessMode: String, Codable, CaseIterable, Sendable {
 }
 
 /// Options for a moat session, as given by the user (e.g., as the
-/// `sessionDefaults` in `~/.moat/settings.json`). Paths are unvalidated.
+/// `sessionDefaults` in `~/.config/moat/settings.json`). Paths are unvalidated.
 public struct SessionOptions: Equatable, Codable, Sendable {
     /// Claude Code permission mode.
     public var permissionMode: String = "auto"

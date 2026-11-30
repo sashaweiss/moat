@@ -3,7 +3,7 @@ import Observation
 
 /// Manages Moat settings.
 ///
-/// Settings are persisted in `~/.moat/settings.json` and read on load.
+/// Settings are persisted in `~/.config/moat/settings.json` and read on load.
 @MainActor
 @Observable
 public final class SettingsManager {

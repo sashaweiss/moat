@@ -10,7 +10,7 @@ struct GuestVMTests {
     }
 
     var sessions: URL {
-        fixture.home.appendingPathComponent(".moat/sessions")
+        fixture.home.appendingPathComponent(".config/moat/sessions")
     }
 
     var workspace: Workspace {
@@ -107,7 +107,7 @@ struct GuestVMTests {
                 workspace: Workspace(folder: URL(fileURLWithPath: "/nonexistent")),
             )
         }
-        let moat = fixture.home.appendingPathComponent(".moat")
+        let moat = fixture.home.appendingPathComponent(".config/moat")
         #expect(!FileManager.default.fileExists(atPath: moat.path))
     }
 
@@ -281,7 +281,7 @@ struct GuestVMTests {
         try fixture.makeDirectory(".claude/skills/skill", base: fixture.home)
         let spec = try await prepare()
         let state = sessions.appendingPathComponent(hash)
-        let moat = fixture.home.appendingPathComponent(".moat")
+        let moat = fixture.home.appendingPathComponent(".config/moat")
         let skill = fixture.home.appendingPathComponent(".claude/skills/skill")
         #expect(spec.mounts.map(\.source.path) == [
             state.path,
@@ -313,7 +313,7 @@ struct GuestVMTests {
     func writesState() async throws {
         _ = try await prepare()
         let fileManager = FileManager.default
-        let credentials = fixture.home.appendingPathComponent(".moat/credentials.json")
+        let credentials = fixture.home.appendingPathComponent(".config/moat/credentials.json")
         #expect(fileManager.fileExists(atPath: credentials.path))
         #expect(Filesystem.isDirectory(sessions.appendingPathComponent(hash)))
         #expect(try SessionMetadata.load(file: metadataFile) == SessionMetadata(
@@ -334,7 +334,7 @@ struct GuestVMTests {
     func preservesExistingState() async throws {
         let credentials = try fixture.write(
             "secret",
-            path: ".moat/credentials.json",
+            path: ".config/moat/credentials.json",
             base: fixture.home,
         )
         let claudeJSON = try fixture.write("{}", path: "\(hash).claude.json", base: sessions)
@@ -372,7 +372,7 @@ struct GuestVMTests {
 
     @Test
     func migratePointerKeepsExistingMetadata() throws {
-        try fixture.makeDirectory(".moat/sessions", base: fixture.home)
+        try fixture.makeDirectory(".config/moat/sessions", base: fixture.home)
         let existing = SessionMetadata(
             workspace: workspace,
             name: "renamed",

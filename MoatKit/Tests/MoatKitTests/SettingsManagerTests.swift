@@ -22,7 +22,7 @@ struct SettingsManagerTests {
     func initFailsOnInvalidSettingsFile() throws {
         let url = try fixture.write(
             #"{"gitPath": 1}"#,
-            path: ".moat/settings.json",
+            path: ".config/moat/settings.json",
             base: fixture.home,
         )
         let error = #expect(throws: MoatError.self) {
@@ -43,7 +43,7 @@ struct SettingsManagerTests {
                 }
             }
             """,
-            path: ".moat/settings.json",
+            path: ".config/moat/settings.json",
             base: fixture.home,
         )
         try settingsManager.load()
@@ -62,13 +62,13 @@ struct SettingsManagerTests {
     func failedLoadKeepsCurrentSettings() throws {
         let url = try fixture.write(
             #"{"sessionDefaults": {"model": "sonnet"}}"#,
-            path: ".moat/settings.json",
+            path: ".config/moat/settings.json",
             base: fixture.home,
         )
         try settingsManager.load()
         try fixture.write(
             #"{"gitPath": 1}"#,
-            path: ".moat/settings.json",
+            path: ".config/moat/settings.json",
             base: fixture.home,
         )
         let error = #expect(throws: MoatError.self) {
@@ -88,7 +88,7 @@ struct SettingsManagerTests {
     func invalidSettingsFile(json: String) throws {
         let url = try fixture.write(
             json,
-            path: ".moat/settings.json",
+            path: ".config/moat/settings.json",
             base: fixture.home,
         )
         let error = #expect(throws: MoatError.self) {
@@ -101,7 +101,7 @@ struct SettingsManagerTests {
     func sessionOptionsAreOnlyReadFromSessionDefaults() throws {
         try fixture.write(
             #"{"model": "sonnet"}"#,
-            path: ".moat/settings.json",
+            path: ".config/moat/settings.json",
             base: fixture.home,
         )
         try settingsManager.load()
@@ -120,7 +120,7 @@ struct SettingsManagerTests {
                 },
             }
             """,
-            path: ".moat/settings.json",
+            path: ".config/moat/settings.json",
             base: fixture.home,
         )
         try settingsManager.load()
@@ -160,7 +160,7 @@ struct SettingsManagerTests {
                 sessionDefaults: {model: "sonnet"},
             }
             """,
-            path: ".moat/settings.json",
+            path: ".config/moat/settings.json",
             base: fixture.home,
         )
         try settingsManager.load()

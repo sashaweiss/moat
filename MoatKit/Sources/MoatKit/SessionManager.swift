@@ -17,7 +17,7 @@ public enum SessionStatus: Hashable, Sendable {
     case missing
 }
 
-/// Manages moat's sessions, persisted in `~/.moat/sessions`.
+/// Manages moat's sessions, persisted in `~/.config/moat/sessions`.
 @MainActor
 @Observable
 public final class SessionManager {
@@ -60,7 +60,7 @@ public final class SessionManager {
         self.settingsManager = settingsManager
     }
 
-    /// Migrates every session in `~/.moat/sessions` that has only a
+    /// Migrates every session in `~/.config/moat/sessions` that has only a
     /// `.pointer` file, from earlier versions of moat, so `list()` includes
     /// it.
     public func migratePointers() throws {
@@ -80,7 +80,7 @@ public final class SessionManager {
         }
     }
 
-    /// Returns the metadata of every session in `~/.moat/sessions`, sorted
+    /// Returns the metadata of every session in `~/.config/moat/sessions`, sorted
     /// by name.
     public func list() throws -> [SessionMetadata] {
         let sessionsDirectory = environment.sessionsDirectory
@@ -156,7 +156,7 @@ public final class SessionManager {
     }
 
     /// Removes `session` (which must be stopped or missing) from
-    /// `~/.moat/sessions`, deleting everything moat has recorded for it,
+    /// `~/.config/moat/sessions`, deleting everything moat has recorded for it,
     /// including Claude's history. Doesn't touch its workspace.
     public func remove(session metadata: SessionMetadata) async throws {
         try await refreshRunningVMs()

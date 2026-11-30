@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     override init() {
         let environment = HostEnvironment()
+        Self.migrateMoatDir(environment: environment)
 
         do {
             self.settingsManager = try SettingsManager.load(environment: environment)
@@ -48,6 +49,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
 
         super.init()
+    }
+
+    /// Asks to migrate `environment`'s legacy moat directory, if needed, and migrates it. Exits
+    /// if the user declines, or if the migration can't be done.
+    private static func migrateMoatDir(environment: HostEnvironment) {
+        let legacyMoatDirPath = environment.legacyMoatDirectory.path
+        let moatDirPath = environment.moatDirectory.path
+        switch environment.moatDirMigrationStatus {
+        case .notNeeded:
+            return
+        case .conflict:
+            let alert = NSAlert()
+            alert.messageText = "Moat found settings and sessions in two places."
+            alert.informativeText = """
+            Both \(legacyMoatDirPath) and \(moatDirPath) exist. Merge them into \
+            \(moatDirPath), then reopen Moat.
+            """
+            alert.runModal()
+            exit(1)
+        case .needed:
+            break
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Moat's state directory has changed."
+        alert.informativeText = "Auto-migrate from \(legacyMoatDirPath) to \(moatDirPath)?"
+        alert.addButton(withTitle: "Migrate")
+        alert.addButton(withTitle: "Quit")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            break
+        default:
+            exit(1)
+        }
+
+        do {
+            try environment.migrateMoatDir()
+        } catch {
+            Logger.error("Couldn't migrate \(legacyMoatDirPath): \(error)")
+            let alert = NSAlert(error: error)
+            alert.messageText = "Moat couldn't move its settings and sessions."
+            alert.informativeText = """
+            Move \(legacyMoatDirPath) to \(moatDirPath), then reopen Moat.
+
+            \(error)
+            """
+            alert.runModal()
+            exit(1)
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

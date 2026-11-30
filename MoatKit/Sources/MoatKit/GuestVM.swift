@@ -93,7 +93,7 @@ public struct GuestVM: Sendable {
 
         // Prepare a per-workspace (keyed by a hash of the directory path)
         // directory where we can save the ~/.claude directories from the VM
-        // durably on the host, under ~/.moat/sessions. We'll mount this into
+        // durably on the host, under ~/.config/moat/sessions. We'll mount this into
         // the VM, so Claude has context from and can resume previous sessions
         // in this workspace.
         let workspaceHash = workspace.hash

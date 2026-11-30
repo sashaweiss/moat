@@ -1,6 +1,6 @@
 import Foundation
 
-/// What moat records about a session, in `~/.moat/sessions/<hash>.metadata.json`.
+/// What moat records about a session, in `~/.config/moat/sessions/<hash>.metadata.json`.
 /// Not mounted into the VM.
 public struct SessionMetadata: Codable, Equatable, Sendable {
     /// The session's workspace, which it's keyed by.

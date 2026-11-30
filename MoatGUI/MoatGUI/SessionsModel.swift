@@ -2,7 +2,7 @@ import Foundation
 import MoatKit
 import Observation
 
-/// A session recorded in `~/.moat/sessions`, with its latest status.
+/// A session recorded in `~/.config/moat/sessions`, with its latest status.
 struct SessionDetails {
     let metadata: SessionMetadata
     let status: SessionStatus
@@ -71,7 +71,7 @@ final class SessionsModel {
 
     // MARK: -
 
-    /// Re-reads the sessions from `~/.moat/sessions`.
+    /// Re-reads the sessions from `~/.config/moat/sessions`.
     func reloadSessions() {
         do {
             sessionDetails = try sessionManager.list().map { metadata in

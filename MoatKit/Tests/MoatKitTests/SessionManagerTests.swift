@@ -79,13 +79,13 @@ struct SessionManagerTests {
     }
 
     var sessions: URL {
-        fixture.home.appendingPathComponent(".moat/sessions")
+        fixture.home.appendingPathComponent(".config/moat/sessions")
     }
 
     /// Writes metadata for a session named `name`, with workspace `/<name>`.
     @discardableResult
     func writeMetadata(name: String) throws -> SessionMetadata {
-        try fixture.makeDirectory(".moat/sessions", base: fixture.home)
+        try fixture.makeDirectory(".config/moat/sessions", base: fixture.home)
         let metadata = SessionMetadata(
             workspace: Workspace(folder: URL(fileURLWithPath: "/\(name)")),
             name: name,

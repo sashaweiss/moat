@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where moat finds its tools on this Mac, from the top level of
-/// `~/.moat/settings.json`.
+/// `~/.config/moat/settings.json`.
 public struct HostSettings: Equatable, Codable, Sendable {
     /// Path to a `container` executable.
     public var containerPath: String = "/usr/local/bin/container"

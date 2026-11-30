@@ -13,12 +13,17 @@ public struct HostEnvironment: Sendable {
         homeDirectory.appendingPathComponent(".claude")
     }
 
-    /// `~/.moat`, where moat stores its settings and session state.
+    /// `~/.config/moat`, where moat stores its settings and session state.
     public var moatDirectory: URL {
+        homeDirectory.appendingPathComponent(".config/moat")
+    }
+
+    /// `~/.moat`, where earlier versions of moat stored their settings and session state.
+    public var legacyMoatDirectory: URL {
         homeDirectory.appendingPathComponent(".moat")
     }
 
-    /// `~/.moat/settings.json`, which holds defaults for `SessionOptions`.
+    /// `~/.config/moat/settings.json`, which holds defaults for `SessionOptions`.
     public var settingsFile: URL {
         moatDirectory.appendingPathComponent("settings.json")
     }
@@ -37,9 +42,42 @@ public struct HostEnvironment: Sendable {
     // Because a Mac host can't easily share auth credentials with Claude in a
     // VM because of how it uses the keychain (see:
     // https://github.com/anthropics/claude-code/issues/1414), we'll store the
-    // in-VM auth credentials in ~/.moat so we can share them across moat
+    // in-VM auth credentials in ~/.config/moat so we can share them across moat
     // sessions.
     var credentialsFile: URL {
         moatDirectory.appendingPathComponent("credentials.json")
+    }
+
+    // MARK: - ~/.moat -> ~/.config/moat migration
+
+    /// Whether `legacyMoatDirectory` needs migrating to `moatDirectory`.
+    public enum MoatDirMigrationStatus: Sendable {
+        /// There's no `legacyMoatDirectory`.
+        case notNeeded
+        /// There's a `legacyMoatDirectory`, and no `moatDirectory`.
+        case needed
+        /// Both `legacyMoatDirectory` and `moatDirectory` exist.
+        case conflict
+    }
+
+    public var moatDirMigrationStatus: MoatDirMigrationStatus {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: legacyMoatDirectory.path) else {
+            return .notNeeded
+        }
+        guard fileManager.fileExists(atPath: moatDirectory.path) else {
+            return .needed
+        }
+        return .conflict
+    }
+
+    /// Moves `legacyMoatDirectory` to `moatDirectory`. Fails if `moatDirectory` exists.
+    public func migrateMoatDir() throws {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(
+            at: moatDirectory.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+        )
+        try fileManager.moveItem(at: legacyMoatDirectory, to: moatDirectory)
     }
 }

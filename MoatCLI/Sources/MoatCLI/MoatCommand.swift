@@ -23,7 +23,7 @@ struct MoatCommand: AsyncParsableCommand {
             abstract: "Runs Claude Code in a sandboxed VM with the given <workspace> directory mounted.",
             discussion: """
             Any additional arguments are forwarded to `claude` inside the container. \
-            Defaults may be set in ~/.moat/settings.json.
+            Defaults may be set in ~/.config/moat/settings.json.
             """,
             version: moatVersion,
         )
@@ -90,6 +90,7 @@ struct MoatCommand: AsyncParsableCommand {
 
     func run() async throws {
         let environment = HostEnvironment()
+        try Self.migrateMoatDir(environment: environment)
         let settingsManager = try await SettingsManager.load(environment: environment)
         let options = options(defaults: await settingsManager.sessionOptions)
         let sessionManager = await SessionManager(
@@ -132,6 +133,36 @@ struct MoatCommand: AsyncParsableCommand {
         case .running, .stopping:
             preconditionFailure("The session should have exited.")
         }
+    }
+
+    /// Asks to migrate `environment`'s legacy moat directory, if needed, and migrates it. Exits
+    /// if the user declines, or if the migration can't be done.
+    static func migrateMoatDir(environment: HostEnvironment) throws {
+        let legacyMoatDirPath = environment.legacyMoatDirectory.path
+        let moatDirPath = environment.moatDirectory.path
+        switch environment.moatDirMigrationStatus {
+        case .notNeeded:
+            return
+        case .conflict:
+            print("moat: both \(legacyMoatDirPath) and \(moatDirPath) exist.")
+            print("Merge them into \(moatDirPath), then retry.")
+            throw ExitCode.failure
+        case .needed:
+            break
+        }
+
+        print("WARNING: moat's state directory has changed.")
+        print("Auto-migrate from \(legacyMoatDirPath) to \(moatDirPath)?")
+        print("[y/n] ", terminator: "")
+        fflush(nil)
+        guard
+            let answer = readLine(),
+            answer.trimmingCharacters(in: .whitespaces).lowercased() == "y"
+        else {
+            print("moat: \(legacyMoatDirPath) must be moved to \(moatDirPath) to continue.")
+            throw ExitCode.failure
+        }
+        try environment.migrateMoatDir()
     }
 
     /// Starts a session for `workspace` with `sessionManager`, attached to

@@ -37,7 +37,7 @@ public struct Workspace: Hashable, Sendable, Codable, CustomStringConvertible {
         path
     }
 
-    /// The key for the workspace's state under `~/.moat/sessions`.
+    /// The key for the workspace's state under `~/.config/moat/sessions`.
     var hash: String {
         SHA256.hash(data: Data(path.utf8))
             .map { String(format: "%02x", $0) }
