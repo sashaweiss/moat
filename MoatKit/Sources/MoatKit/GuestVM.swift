@@ -245,21 +245,6 @@ public struct GuestVM: Sendable {
             ),
         ]
 
-        // MCP servers are configured on the host, and shared by every session. OAuth tokens
-        // are stored in the shared credentials file; other auth (e.g., header tokens from an
-        // env file) is up to the user to wire up.
-        var mcpArguments: [String] = []
-        let mcpConfigFile = environment.mcpConfigFile
-        if Filesystem.isFile(mcpConfigFile) {
-            let vmMCPConfigFile = "\(vmClaudeDirectory)/mcp.json"
-            mounts.append(Mount(
-                source: mcpConfigFile,
-                destination: vmMCPConfigFile,
-                access: .readOnly,
-            ))
-            mcpArguments = ["--mcp-config", vmMCPConfigFile]
-        }
-
         // Skills are read-only, so any .git/ directories in them are too.
         for skill in skills {
             mounts.append(Mount(
@@ -314,7 +299,6 @@ public struct GuestVM: Sendable {
                 "--model",
                 options.model,
             ] + workspaces.dropFirst().flatMap { ["--add-dir", $0.path] }
-                + mcpArguments
                 + claudeArguments,
         )
     }

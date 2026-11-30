@@ -7,7 +7,7 @@ USER root
 # Install dependencies for swiftly and the Swift toolchain.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     binutils gcc gnupg2 libcurl4-openssl-dev libedit-dev libicu-dev \
-    libncurses-dev libpython3-dev libsqlite3-dev libstdc++-12-dev \
+    libncurses-dev libpython3-dev libsqlite3-dev libstdc++-14-dev \
     libxml2-dev pkg-config unzip uuid-dev zip \
     && rm -rf /var/lib/apt/lists/*
 

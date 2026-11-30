@@ -380,7 +380,7 @@ struct SessionManagerTests {
         let json = """
         [
             {"configuration": {"name": "moat:swift"}, "id": "a"},
-            {"configuration": {"name": "docker.io/library/debian:bookworm"}},
+            {"configuration": {"name": "docker.io/library/debian:trixie"}},
             {"configuration": {"name": "moat:base"}, "variants": []}
         ]
         """

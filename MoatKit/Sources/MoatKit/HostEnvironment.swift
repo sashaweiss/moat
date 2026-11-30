@@ -48,11 +48,6 @@ public struct HostEnvironment: Sendable {
         moatDirectory.appendingPathComponent("credentials.json")
     }
 
-    /// `~/.config/moat/mcp.json`, MCP servers (in `--mcp-config` format) for every session.
-    public var mcpConfigFile: URL {
-        moatDirectory.appendingPathComponent("mcp.json")
-    }
-
     // MARK: - ~/.moat -> ~/.config/moat migration
 
     /// Whether `legacyMoatDirectory` needs migrating to `moatDirectory`.

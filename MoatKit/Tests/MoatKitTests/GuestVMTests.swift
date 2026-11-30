@@ -313,20 +313,6 @@ struct GuestVMTests {
     }
 
     @Test
-    func mcpConfig() async throws {
-        let mcpConfig = try fixture.write(
-            "{}",
-            path: ".config/moat/mcp.json",
-            base: fixture.home,
-        )
-        let spec = try await prepare(claudeArguments: ["-c"])
-        let mount = spec.mounts.first { $0.destination == "/home/robot/.claude/mcp.json" }
-        #expect(mount?.source.path == mcpConfig.path)
-        #expect(mount?.access == .readOnly)
-        #expect(spec.command.suffix(3) == ["--mcp-config", "/home/robot/.claude/mcp.json", "-c"])
-    }
-
-    @Test
     func writesState() async throws {
         _ = try await prepare()
         let fileManager = FileManager.default

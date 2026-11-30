@@ -1,10 +1,11 @@
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 # The tools available in the VM.
 ARG TOOLS="\
     ca-certificates \
     curl \
     fd-find \
+    gh \
     git \
     jq \
     make \

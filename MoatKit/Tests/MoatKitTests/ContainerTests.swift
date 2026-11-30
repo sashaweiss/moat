@@ -76,7 +76,7 @@ struct ContainerTests {
                         "mediaType": "application/vnd.oci.image.index.v1+json",
                         "size": 5651
                     },
-                    "name": "docker.io/library/debian:bookworm-slim"
+                    "name": "docker.io/library/debian:trixie-slim"
                 },
                 "id": "7c7b2c96",
                 "variants": [{"digest": "sha256:a1b86db5", "size": 28138688}]
@@ -97,7 +97,7 @@ struct ContainerTests {
         """#.utf8)
         #expect(
             try Container.imageNames(output: output)
-                == ["docker.io/library/debian:bookworm-slim", "moat:base"],
+                == ["docker.io/library/debian:trixie-slim", "moat:base"],
         )
     }
 
