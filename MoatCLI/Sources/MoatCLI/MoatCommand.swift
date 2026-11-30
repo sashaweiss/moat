@@ -105,6 +105,9 @@ struct MoatCommand: AsyncParsableCommand {
         if options.gitAccessMode == .write {
             print("WARNING: claude will have write access to git!")
         }
+        for warning in options.checkWarnings() {
+            print("WARNING: \(warning)")
+        }
         print("[y/n] ", terminator: "")
         fflush(nil)
         guard let answer = readLine() else {

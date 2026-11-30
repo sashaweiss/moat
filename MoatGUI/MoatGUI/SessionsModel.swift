@@ -200,6 +200,9 @@ final class SessionsModel {
             return
         }
         Logger.info("Started session for \(workspace)")
+        for warning in options.checkWarnings() {
+            Logger.warn("Session for \(workspace): \(warning)")
+        }
         // A new session has just been recorded, so list it.
         reloadSessions()
 

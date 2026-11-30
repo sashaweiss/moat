@@ -67,4 +67,19 @@ public struct SessionOptions: Equatable, Codable, Sendable {
             .decodeIfPresent(Bool.self, forKey: .copyHostClaudeConfigs)
             ?? copyHostClaudeConfigs
     }
+
+    // MARK: -
+
+    /// Checks the host for problems with these options that don't prevent a session from
+    /// starting.
+    public func checkWarnings() -> [String] {
+        var warnings: [String] = []
+        if
+            let envFile,
+            !FileManager.default.fileExists(atPath: NSString(string: envFile).expandingTildeInPath)
+        {
+            warnings.append("env file not found, ignoring: \(envFile)")
+        }
+        return warnings
+    }
 }

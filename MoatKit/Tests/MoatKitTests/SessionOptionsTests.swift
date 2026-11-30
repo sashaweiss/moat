@@ -8,6 +8,16 @@ struct SessionOptionsTests {
     }
 
     @Test
+    func warnsAboutMissingEnvFile() {
+        var options = SessionOptions()
+        #expect(options.checkWarnings().isEmpty)
+        options.envFile = "/"
+        #expect(options.checkWarnings().isEmpty)
+        options.envFile = "/nonexistent.env"
+        #expect(options.checkWarnings() == ["env file not found, ignoring: /nonexistent.env"])
+    }
+
+    @Test
     func missingKeysAreDefaults() throws {
         let options = try decode(#"{"model": "sonnet"}"#)
         var expected = SessionOptions()

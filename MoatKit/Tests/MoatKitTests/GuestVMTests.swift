@@ -119,11 +119,14 @@ struct GuestVMTests {
     }
 
     @Test
-    func envFileMustBeAFile() async throws {
+    func missingEnvFileIsIgnored() async throws {
         let missing = fixture.root.appendingPathComponent("missing.env").path
-        await #expect(throws: MoatError.notAFile(missing)) {
-            try await prepare { $0.envFile = missing }
-        }
+        let spec = try await prepare { $0.envFile = missing }
+        #expect(spec.envFile == nil)
+    }
+
+    @Test
+    func envFileMustBeAFile() async throws {
         await #expect(throws: MoatError.notAFile(fixture.workspace.path)) {
             try await prepare { $0.envFile = fixture.workspace.path }
         }
@@ -307,6 +310,20 @@ struct GuestVMTests {
             .readOnly,
             .readWrite,
         ])
+    }
+
+    @Test
+    func mcpConfig() async throws {
+        let mcpConfig = try fixture.write(
+            "{}",
+            path: ".config/moat/mcp.json",
+            base: fixture.home,
+        )
+        let spec = try await prepare(claudeArguments: ["-c"])
+        let mount = spec.mounts.first { $0.destination == "/home/robot/.claude/mcp.json" }
+        #expect(mount?.source.path == mcpConfig.path)
+        #expect(mount?.access == .readOnly)
+        #expect(spec.command.suffix(3) == ["--mcp-config", "/home/robot/.claude/mcp.json", "-c"])
     }
 
     @Test
