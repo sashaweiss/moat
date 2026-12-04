@@ -11,15 +11,15 @@ let package = Package(
         .executable(name: "moat-release", targets: ["MoatRelease"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/sashaweiss/allez.git", branch: "main"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.5.0"),
-        .package(url: "https://github.com/swiftlang/swift-subprocess.git", from: "1.0.1"),
     ],
     targets: [
         .executableTarget(
             name: "MoatRelease",
             dependencies: [
+                .product(name: "AllezKit", package: "allez"),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
-                .product(name: "Subprocess", package: "swift-subprocess"),
             ],
         ),
         .testTarget(name: "MoatReleaseTests", dependencies: ["MoatRelease"]),

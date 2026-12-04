@@ -1,9 +1,9 @@
-# Signing identity and notary profile for `make release`:
+# `make release` reads the signing identity and notary profile from
+# release-identity.json:
 # {
 #   "signingIdentity": "Developer ID Application: ...",
 #   "notaryProfile": "..."
 # }
-IDENTITY := release-identity.json
 
 CONTAINER := container
 
@@ -24,13 +24,8 @@ VERBOSE :=
 
 # Extra moat-release flags go in ARGS, e.g. `make release ARGS=--dry-run`.
 release:
-	@test -f $(IDENTITY) || { echo "missing $(IDENTITY)" >&2; exit 1; }
-	@identity=$$(jq -er .signingIdentity $(IDENTITY)) && \
-	profile=$$(jq -er .notaryProfile $(IDENTITY)) && \
-	swift run $(if $(VERBOSE),,--quiet) --package-path MoatRelease \
-		moat-release $(if $(VERBOSE),--verbose) \
-		--signing-identity "$$identity" --notary-profile "$$profile" \
-		$(ARGS)
+	@swift run $(if $(VERBOSE),,--quiet) --package-path MoatRelease \
+		moat-release $(if $(VERBOSE),--verbose) $(ARGS)
 
 # Image builds skip the cache, so they always get the latest Claude Code.
 image: container-system
