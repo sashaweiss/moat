@@ -23,9 +23,12 @@ test:
 VERBOSE :=
 
 # Extra moat-release flags go in ARGS, e.g. `make release ARGS=--dry-run`.
+# Build and run separately, not with `swift run` because `swiftly` may set env
+# vars that mess with xcodebuild.
 release:
-	@swift run $(if $(VERBOSE),,--quiet) --package-path MoatRelease \
-		moat-release $(if $(VERBOSE),--verbose) $(ARGS)
+	@swift build $(if $(VERBOSE),,--quiet) --package-path MoatRelease
+	@$$(swift build --package-path MoatRelease --show-bin-path)/moat-release \
+		$(if $(VERBOSE),--verbose) $(ARGS)
 
 # Image builds skip the cache, so they always get the latest Claude Code.
 image: container-system
