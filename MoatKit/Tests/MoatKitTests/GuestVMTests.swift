@@ -340,10 +340,29 @@ struct GuestVMTests {
             path: ".config/moat/credentials.json",
             base: fixture.home,
         )
-        let claudeJSON = try fixture.write("{}", path: "\(hash).claude.json", base: sessions)
         _ = try await prepare()
         #expect(try fixture.read(credentials) == "secret")
-        #expect(try fixture.read(claudeJSON) == "{}")
+    }
+
+    @Test
+    func trustsAddedWorkspacesInExistingClaudeJSON() async throws {
+        let claudeJSONFile = try fixture.write(
+            #"{"custom": 1, "projects": {"/other": {"foo": 2}}}"#,
+            path: "\(hash).claude.json",
+            base: sessions,
+        )
+        let extra = try fixture.makeDirectory("extra")
+        _ = try await prepare { $0.addWorkspaces = [extra.path] }
+
+        let claudeJSON = try fixture.readJSON(claudeJSONFile)
+        #expect(claudeJSON["custom"] as? Int == 1)
+        #expect(claudeJSON["hasCompletedOnboarding"] == nil)
+        let projects = claudeJSON["projects"] as? NSDictionary
+        #expect((projects?["/other"] as? NSDictionary)?["foo"] as? Int == 2)
+        for path in [fixture.workspace.path, extra.path] {
+            let project = projects?[path] as? NSDictionary
+            #expect(project?["hasTrustDialogAccepted"] as? Bool == true)
+        }
     }
 
     @Test

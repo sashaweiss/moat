@@ -135,24 +135,39 @@ public struct GuestVM: Sendable {
             }
         }
 
-        // For first-time workspaces, write a dummy .claude.json to populate
-        // some default settings (silence FRE prompts). We'll store it in the
-        // sessions directory, then mount it into the VM at ~/.claude.json.
+        // Write a .claude.json that silences FRE prompts, including the trust
+        // dialog for every workspace (which may be added in later sessions).
+        // We'll store it in the sessions directory, then mount it into the VM
+        // at ~/.claude.json.
         let claudeJSONFile = sessionsDirectory.appendingPathComponent(
             "\(workspaceHash).claude.json",
         )
-        if !fileManager.fileExists(atPath: claudeJSONFile.path) {
-            let claudeJSON: [String: Any] = [
+        var claudeJSON: [String: Any]
+        if fileManager.fileExists(atPath: claudeJSONFile.path) {
+            let data = try Data(contentsOf: claudeJSONFile)
+            guard
+                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                throw MoatError.invalidSettingsFile(
+                    claudeJSONFile.path,
+                    reason: "it isn't a JSON object",
+                )
+            }
+            claudeJSON = object
+        } else {
+            claudeJSON = [
                 "hasCompletedOnboarding": true,
                 "hasSeenAutoModeEntryWarning": true,
-                "projects": [
-                    workspace.path: [
-                        "hasTrustDialogAccepted": true,
-                    ],
-                ],
             ]
-            try Self.writeJSON(claudeJSON, to: claudeJSONFile)
         }
+        var projects = claudeJSON["projects"] as? [String: Any] ?? [:]
+        for workspace in workspaces {
+            var project = projects[workspace.path] as? [String: Any] ?? [:]
+            project["hasTrustDialogAccepted"] = true
+            projects[workspace.path] = project
+        }
+        claudeJSON["projects"] = projects
+        try Self.writeJSON(claudeJSON, to: claudeJSONFile)
 
         // Write a settings.json into the state directory, which is mounted at
         // ~/.claude. When copying the host's Claude configs we overwrite
