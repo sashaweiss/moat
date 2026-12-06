@@ -10,15 +10,15 @@ public struct GuestVM: Sendable {
     /// Where an image may put files to seed into the VM's home directory.
     static let vmBootstrapDirectory = "/etc/moat/bootstrap"
 
-    /// The VM's command: bootstraps the home directory, then runs Claude with
-    /// the script's arguments.
+    /// The VM's command: bootstraps the home directory, then runs the
+    /// script's arguments, which start with the agent's executable.
     static let launchScript = """
     # Seed the image's bootstrap files, without overwriting existing ones.
     if [ -d \(vmBootstrapDirectory) ]; then
         cp -rn \(vmBootstrapDirectory)/. \(vmHomeDirectory)/
     fi
 
-    exec claude "$@"
+    exec "$@"
     """
 
     public init(environment: HostEnvironment = HostEnvironment()) {
@@ -28,12 +28,12 @@ public struct GuestVM: Sendable {
     /// Validates `workspace` and `options`, then prepares moat's state on
     /// disk for them, returning a spec to launch the session.
     ///
-    /// - Parameter claudeArguments: arguments passed to Claude in the launch spec.
+    /// - Parameter agentArguments: arguments passed to the agent in the launch spec.
     /// - Parameter gitPath: path to `git` on the host.
     public func prepare(
         workspace: Workspace,
         options: SessionOptions,
-        claudeArguments: [String],
+        agentArguments: [String],
         gitPath: String,
     ) async throws -> VMLaunchSpec {
         let fileManager = FileManager.default
@@ -69,7 +69,7 @@ public struct GuestVM: Sendable {
 
         // Mount skills individually, keyed by name, so symlinked skills work.
         var skills: [(name: String, directory: URL)] = []
-        for skill in try hostSkills() {
+        for skill in try hostSkills(agent: options.agent) {
             skills.append((skill.lastPathComponent, Filesystem.resolveSymlinks(skill)))
         }
         for skillOption in options.addSkills {
@@ -84,26 +84,20 @@ public struct GuestVM: Sendable {
             skills.append((skill.lastPathComponent, skill))
         }
 
-        let claudeDirectory = environment.claudeDirectory
-        let sessionsDirectory = environment.sessionsDirectory
-        try fileManager.createDirectory(at: sessionsDirectory, withIntermediateDirectories: true)
-
-        let credentialsFile = environment.credentialsFile
-        if !fileManager.fileExists(atPath: credentialsFile.path) {
-            try Data().write(to: credentialsFile)
-        }
-
         // Prepare a per-workspace (keyed by a hash of the directory path)
-        // directory where we can save the ~/.claude directories from the VM
-        // durably on the host, under ~/.config/moat/sessions. We'll mount this into
-        // the VM, so Claude has context from and can resume previous sessions
-        // in this workspace.
+        // directory where we can save the agent's state from the VM durably on
+        // the host, under ~/.config/moat/sessions. We'll mount it into the VM,
+        // so the agent has context from and can resume previous sessions in
+        // this workspace.
         let workspaceHash = workspace.hash
-        let stateDirectory = sessionsDirectory.appendingPathComponent(workspaceHash)
-        try fileManager.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
+        let agentDirectory = environment.sessionAgentDirectory(
+            workspaceHash: workspaceHash,
+            agent: options.agent,
+        )
+        try fileManager.createDirectory(at: agentDirectory, withIntermediateDirectories: true)
 
         // We'll mount the workspace in the VM at the same absolute path as on
-        // the host, and run Claude from there. We'll also mount the
+        // the host, and run the agent from there. We'll also mount the
         // workspace's "common git dir" (either .git/, or if we're a worktree
         // then the .git/ of the main worktree) at its absolute path as on the
         // host.
@@ -135,97 +129,7 @@ public struct GuestVM: Sendable {
             }
         }
 
-        // Write a .claude.json that silences FRE prompts, including the trust
-        // dialog for every workspace (which may be added in later sessions).
-        // We'll store it in the sessions directory, then mount it into the VM
-        // at ~/.claude.json.
-        let claudeJSONFile = sessionsDirectory.appendingPathComponent(
-            "\(workspaceHash).claude.json",
-        )
-        var claudeJSON: [String: Any]
-        if fileManager.fileExists(atPath: claudeJSONFile.path) {
-            let data = try Data(contentsOf: claudeJSONFile)
-            guard
-                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            else {
-                throw MoatError.invalidSettingsFile(
-                    claudeJSONFile.path,
-                    reason: "it isn't a JSON object",
-                )
-            }
-            claudeJSON = object
-        } else {
-            claudeJSON = [
-                "hasCompletedOnboarding": true,
-                "hasSeenAutoModeEntryWarning": true,
-            ]
-        }
-        var projects = claudeJSON["projects"] as? [String: Any] ?? [:]
-        for workspace in workspaces {
-            var project = projects[workspace.path] as? [String: Any] ?? [:]
-            project["hasTrustDialogAccepted"] = true
-            projects[workspace.path] = project
-        }
-        claudeJSON["projects"] = projects
-        try Self.writeJSON(claudeJSON, to: claudeJSONFile)
-
-        // Write a settings.json into the state directory, which is mounted at
-        // ~/.claude. When copying the host's Claude configs we overwrite
-        // on start; otherwise, only written if not yet existing.
-        let claudeSettingsFile = stateDirectory.appendingPathComponent("settings.json")
-        if
-            options.copyHostClaudeConfigs
-            || !fileManager.fileExists(atPath: claudeSettingsFile.path)
-        {
-            var claudeSettings: [String: Any] = [:]
-            let hostClaudeSettingsFile = claudeDirectory.appendingPathComponent("settings.json")
-            if
-                options.copyHostClaudeConfigs,
-                fileManager.fileExists(atPath: hostClaudeSettingsFile.path)
-            {
-                let data = try Data(contentsOf: hostClaudeSettingsFile)
-                let object: Any
-                do {
-                    object = try JSONSerialization.jsonObject(with: data)
-                } catch {
-                    throw MoatError.invalidSettingsFile(
-                        hostClaudeSettingsFile.path,
-                        reason: "it isn't valid JSON",
-                    )
-                }
-                guard let hostClaudeSettings = object as? [String: Any] else {
-                    throw MoatError.invalidSettingsFile(
-                        hostClaudeSettingsFile.path,
-                        reason: "it isn't a JSON object",
-                    )
-                }
-                claudeSettings = hostClaudeSettings
-            }
-            // Always set autoMemoryDirectory, since that's part of the moat
-            // integration.
-            claudeSettings["autoMemoryDirectory"] = "~/.claude/memory"
-            try Self.writeJSON(claudeSettings, to: claudeSettingsFile)
-        }
-
-        // Populate the VM's CLAUDE.md with a prefix describing the moat
-        // environment, followed by the contents of the host's
-        // ~/.claude/CLAUDE.md when copying the host's Claude configs.
-        var claudeMD = claudePrologue
-        let hostClaudeMDFile = claudeDirectory.appendingPathComponent("CLAUDE.md")
-        if options.copyHostClaudeConfigs, Filesystem.isFile(hostClaudeMDFile) {
-            claudeMD += "\n\n" + (try String(contentsOf: hostClaudeMDFile, encoding: .utf8))
-        }
-        let claudeMDFile = sessionsDirectory.appendingPathComponent("\(workspaceHash).CLAUDE.md")
-        try claudeMD.write(to: claudeMDFile, atomically: false, encoding: .utf8)
-
-        // Record the session's metadata, migrating any .pointer files from
-        // earlier versions of moat.
-        let pointerFile = sessionsDirectory.appendingPathComponent(
-            "\(workspaceHash).pointer",
-        )
-        if Filesystem.isFile(pointerFile) {
-            try migratePointer(file: pointerFile)
-        }
+        // Record the session's metadata.
         let metadataFile = environment.metadataFile(
             workspaceHash: workspaceHash,
         )
@@ -236,35 +140,24 @@ public struct GuestVM: Sendable {
         )
         try metadata.write(file: metadataFile)
 
-        let vmClaudeDirectory = "\(Self.vmHomeDirectory)/.claude"
-        var mounts = [
-            Mount(
-                source: stateDirectory,
-                destination: vmClaudeDirectory,
-                access: .readWrite,
-            ),
-            Mount(
-                source: credentialsFile,
-                destination: "\(vmClaudeDirectory)/.credentials.json",
-                access: .readWrite,
-            ),
-            Mount(
-                source: claudeJSONFile,
-                destination: "\(Self.vmHomeDirectory)/.claude.json",
-                access: .readWrite,
-            ),
-            Mount(
-                source: claudeMDFile,
-                destination: "\(vmClaudeDirectory)/CLAUDE.md",
-                access: .readOnly,
-            ),
-        ]
+        let vmConfigDirectory = "\(Self.vmHomeDirectory)/\(options.agent.configPath)"
+        var mounts: [Mount]
+        let launchArguments: [String]
+        switch options.agent {
+        case .claude:
+            (mounts, launchArguments) = try prepareClaude(
+                workspaces: workspaces,
+                options: options,
+                agentDirectory: agentDirectory,
+                vmConfigDirectory: vmConfigDirectory,
+            )
+        }
 
         // Skills are read-only, so any .git/ directories in them are too.
         for skill in skills {
             mounts.append(Mount(
                 source: skill.directory,
-                destination: "\(vmClaudeDirectory)/skills/\(skill.name)",
+                destination: "\(vmConfigDirectory)/skills/\(skill.name)",
                 access: .readOnly,
             ))
         }
@@ -304,25 +197,155 @@ public struct GuestVM: Sendable {
             workingDirectory: workspace.path,
             envFile: envFile,
             mounts: mounts,
-            command: [
-                "sh",
-                "-c",
-                Self.launchScript,
-                "moat-launch",
+            command: ["sh", "-c", Self.launchScript, "moat-launch", options.agent.executable]
+                + launchArguments
+                + agentArguments,
+        )
+    }
+
+    /// Writes Claude's state for a session to `agentDirectory`, returning its
+    /// mounts and the arguments to launch it with.
+    private func prepareClaude(
+        workspaces: [Workspace],
+        options: SessionOptions,
+        agentDirectory: URL,
+        vmConfigDirectory: String,
+    ) throws -> (mounts: [Mount], arguments: [String]) {
+        let fileManager = FileManager.default
+        let hostConfigDirectory = environment.configDirectory(agent: .claude)
+
+        // Mounted at ~/.claude.
+        let stateDirectory = agentDirectory.appendingPathComponent("config")
+        try fileManager.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
+
+        let credentialsFile = environment.claudeCredentialsFile
+        if !fileManager.fileExists(atPath: credentialsFile.path) {
+            try fileManager.createDirectory(
+                at: credentialsFile.deletingLastPathComponent(),
+                withIntermediateDirectories: true,
+            )
+            try Data().write(to: credentialsFile)
+        }
+
+        // Write a .claude.json that silences FRE prompts, including the trust
+        // dialog for every workspace (which may be added in later sessions).
+        // We'll store it in the agent directory, then mount it into the VM at
+        // ~/.claude.json.
+        let claudeJSONFile = agentDirectory.appendingPathComponent("claude.json")
+        var claudeJSON: [String: Any]
+        if fileManager.fileExists(atPath: claudeJSONFile.path) {
+            let data = try Data(contentsOf: claudeJSONFile)
+            guard
+                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                throw MoatError.invalidSettingsFile(
+                    claudeJSONFile.path,
+                    reason: "it isn't a JSON object",
+                )
+            }
+            claudeJSON = object
+        } else {
+            claudeJSON = [
+                "hasCompletedOnboarding": true,
+                "hasSeenAutoModeEntryWarning": true,
+            ]
+        }
+        var projects = claudeJSON["projects"] as? [String: Any] ?? [:]
+        for workspace in workspaces {
+            var project = projects[workspace.path] as? [String: Any] ?? [:]
+            project["hasTrustDialogAccepted"] = true
+            projects[workspace.path] = project
+        }
+        claudeJSON["projects"] = projects
+        try Self.writeJSON(claudeJSON, to: claudeJSONFile)
+
+        // Write a settings.json into the state directory, which is mounted at
+        // ~/.claude. When copying the host's Claude configs we overwrite
+        // on start; otherwise, only written if not yet existing.
+        let claudeSettingsFile = stateDirectory.appendingPathComponent("settings.json")
+        if
+            options.copyHostAgentConfigs
+            || !fileManager.fileExists(atPath: claudeSettingsFile.path)
+        {
+            var claudeSettings: [String: Any] = [:]
+            let hostClaudeSettingsFile = hostConfigDirectory.appendingPathComponent("settings.json")
+            if
+                options.copyHostAgentConfigs,
+                fileManager.fileExists(atPath: hostClaudeSettingsFile.path)
+            {
+                let data = try Data(contentsOf: hostClaudeSettingsFile)
+                let object: Any
+                do {
+                    object = try JSONSerialization.jsonObject(with: data)
+                } catch {
+                    throw MoatError.invalidSettingsFile(
+                        hostClaudeSettingsFile.path,
+                        reason: "it isn't valid JSON",
+                    )
+                }
+                guard let hostClaudeSettings = object as? [String: Any] else {
+                    throw MoatError.invalidSettingsFile(
+                        hostClaudeSettingsFile.path,
+                        reason: "it isn't a JSON object",
+                    )
+                }
+                claudeSettings = hostClaudeSettings
+            }
+            // Always set autoMemoryDirectory, since that's part of the moat
+            // integration.
+            claudeSettings["autoMemoryDirectory"] = "~/.claude/memory"
+            try Self.writeJSON(claudeSettings, to: claudeSettingsFile)
+        }
+
+        // Populate the VM's CLAUDE.md with a prefix describing the moat
+        // environment, followed by the contents of the host's
+        // ~/.claude/CLAUDE.md when copying the host's Claude configs.
+        var claudeMD = claudePrologue
+        let hostClaudeMDFile = hostConfigDirectory.appendingPathComponent("CLAUDE.md")
+        if options.copyHostAgentConfigs, Filesystem.isFile(hostClaudeMDFile) {
+            claudeMD += "\n\n" + (try String(contentsOf: hostClaudeMDFile, encoding: .utf8))
+        }
+        let claudeMDFile = agentDirectory.appendingPathComponent("CLAUDE.md")
+        try claudeMD.write(to: claudeMDFile, atomically: false, encoding: .utf8)
+
+        return (
+            mounts: [
+                Mount(
+                    source: stateDirectory,
+                    destination: vmConfigDirectory,
+                    access: .readWrite,
+                ),
+                Mount(
+                    source: credentialsFile,
+                    destination: "\(vmConfigDirectory)/.credentials.json",
+                    access: .readWrite,
+                ),
+                Mount(
+                    source: claudeJSONFile,
+                    destination: "\(Self.vmHomeDirectory)/.claude.json",
+                    access: .readWrite,
+                ),
+                Mount(
+                    source: claudeMDFile,
+                    destination: "\(vmConfigDirectory)/CLAUDE.md",
+                    access: .readOnly,
+                ),
+            ],
+            arguments: [
                 "--permission-mode",
                 options.permissionMode,
                 "--model",
                 options.model,
-            ] + workspaces.dropFirst().flatMap { ["--add-dir", $0.path] }
-                + claudeArguments,
+            ] + workspaces.dropFirst().flatMap { ["--add-dir", $0.path] },
         )
     }
 
-    /// Returns the skills in the host's `~/.claude/skills`, which every
-    /// session gets: its directories (or symlinks to them), sorted by name,
-    /// skipping hidden ones. Paths are as listed, with symlinks unresolved.
-    public func hostSkills() throws -> [URL] {
-        let hostSkillsDirectory = environment.claudeDirectory
+    /// Returns the skills in the host's config directory for `agent`, like
+    /// `~/.claude/skills`, which every session gets: its directories (or
+    /// symlinks to them), sorted by name, skipping hidden ones. Paths are as
+    /// listed, with symlinks unresolved.
+    public func hostSkills(agent: Agent) throws -> [URL] {
+        let hostSkillsDirectory = environment.configDirectory(agent: agent)
             .appendingPathComponent("skills")
         guard Filesystem.isDirectory(hostSkillsDirectory) else {
             return []
@@ -339,26 +362,6 @@ public struct GuestVM: Sendable {
             .sorted { first, second in
                 first.lastPathComponent < second.lastPathComponent
             }
-    }
-
-    /// Migrates a `<hash>.pointer` file, which holds a session's workspace
-    /// path as plain text, to `<hash>.metadata.json`. If that metadata doesn't
-    /// exist yet, it's seeded from the workspace path.
-    /// Either way, the `.pointer` file is removed.
-    func migratePointer(file pointerFile: URL) throws {
-        let path = try String(contentsOf: pointerFile, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let workspace = Workspace(folder: URL(fileURLWithPath: path))
-        let hash = pointerFile.deletingPathExtension().lastPathComponent
-        let metadataFile = environment.metadataFile(workspaceHash: hash)
-        if !Filesystem.isFile(metadataFile) {
-            let metadata = SessionMetadata(
-                workspace: workspace,
-                name: workspace.name,
-            )
-            try metadata.write(file: metadataFile)
-        }
-        try FileManager.default.removeItem(at: pointerFile)
     }
 
     static func writeJSON(_ object: [String: Any], to url: URL) throws {

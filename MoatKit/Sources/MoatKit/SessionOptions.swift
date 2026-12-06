@@ -8,7 +8,9 @@ public enum GitAccessMode: String, Codable, CaseIterable, Sendable {
 /// Options for a moat session, as given by the user (e.g., as the
 /// `sessionDefaults` in `~/.config/moat/settings.json`). Paths are unvalidated.
 public struct SessionOptions: Equatable, Codable, Sendable {
-    /// Claude Code permission mode.
+    /// The agent to run in the VM.
+    public var agent: Agent = .claude
+    /// Claude Code permission mode. Only applies to Claude.
     public var permissionMode: String = "auto"
     /// Claude model for the session.
     public var model: String = "opus"
@@ -22,14 +24,15 @@ public struct SessionOptions: Equatable, Codable, Sendable {
     public var image: String = "moat:base"
     /// File of KEY=VALUE secrets to inject as environment variables.
     public var envFile: String?
-    /// Skill directories to mount into the VM, in addition to the host's
-    /// `~/.claude/skills`.
+    /// Skill directories to mount into the VM, in addition to those in the
+    /// agent's host config directory, like `~/.claude/skills`.
     public var addSkills: [String] = []
-    /// Directories to mount into the VM and add to Claude, in addition to the
-    /// session's workspace.
+    /// Directories to mount into the VM and add to the agent, in addition to
+    /// the session's workspace.
     public var addWorkspaces: [String] = []
-    /// Whether to copy the host's Claude configs into sessions on start.
-    public var copyHostClaudeConfigs: Bool = true
+    /// Whether to copy the host's configs for the agent into sessions on
+    /// start.
+    public var copyHostAgentConfigs: Bool = true
 
     public init() {}
 
@@ -37,6 +40,9 @@ public struct SessionOptions: Equatable, Codable, Sendable {
     public init(from decoder: any Decoder) throws {
         self.init()
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        agent = try container
+            .decodeIfPresent(Agent.self, forKey: .agent)
+            ?? agent
         permissionMode = try container
             .decodeIfPresent(String.self, forKey: .permissionMode)
             ?? permissionMode
@@ -63,9 +69,9 @@ public struct SessionOptions: Equatable, Codable, Sendable {
         addWorkspaces = try container
             .decodeIfPresent([String].self, forKey: .addWorkspaces)
             ?? addWorkspaces
-        copyHostClaudeConfigs = try container
-            .decodeIfPresent(Bool.self, forKey: .copyHostClaudeConfigs)
-            ?? copyHostClaudeConfigs
+        copyHostAgentConfigs = try container
+            .decodeIfPresent(Bool.self, forKey: .copyHostAgentConfigs)
+            ?? copyHostAgentConfigs
     }
 
     // MARK: -

@@ -31,17 +31,6 @@ final class SessionsModel {
 
     // MARK: -
 
-    /// Migrates sessions from earlier versions of moat, so they're listed.
-    func migratePointers() {
-        do {
-            try sessionManager.migratePointers()
-        } catch {
-            Logger.error("Couldn't migrate .pointer files: \(error)")
-        }
-    }
-
-    // MARK: -
-
     /// A full `Session` for the given workspace, if we own one.
     func localSession(workspace: Workspace) -> Session? {
         return sessionManager.localSession(workspace: workspace)
@@ -134,17 +123,19 @@ final class SessionsModel {
         settingsManager.sessionOptions
     }
 
-    /// Returns the paths of the skills in the host's `~/.claude/skills`,
-    /// which every session gets.
-    func hostSkills() -> [String] {
-        do {
-            return try GuestVM(environment: settingsManager.environment)
-                .hostSkills()
-                .map(\.path)
-        } catch {
-            Logger.warn("Couldn't list the host's skills: \(error)")
-            return []
+    /// Returns the paths of the skills in the host's config directory for
+    /// each agent, like `~/.claude/skills`, which every session gets.
+    func hostSkills() -> [Agent: [String]] {
+        let guestVM = GuestVM(environment: settingsManager.environment)
+        var hostSkills: [Agent: [String]] = [:]
+        for agent in Agent.allCases {
+            do {
+                hostSkills[agent] = try guestVM.hostSkills(agent: agent).map(\.path)
+            } catch {
+                Logger.warn("Couldn't list the host's skills for \(agent): \(error)")
+            }
         }
+        return hostSkills
     }
 
     /// Returns the names of moat's images, like `moat:base`.
@@ -186,7 +177,7 @@ final class SessionsModel {
             session = try await sessionManager.start(
                 workspace: workspace,
                 options: options,
-                claudeArguments: [],
+                agentArguments: [],
                 // The terminal showing the session resizes it to fit.
                 size: TerminalSize(columns: 80, rows: 24),
             )
@@ -252,7 +243,7 @@ final class SessionsModel {
     // MARK: -
 
     /// Removes the session for `session`, deleting everything moat has for
-    /// it, including Claude's history.
+    /// it, including its agents' history.
     func remove(session: SessionMetadata) {
         Task {
             await _remove(session: session)

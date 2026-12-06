@@ -8,8 +8,8 @@ public enum SessionStatus: Hashable, Sendable {
     case stopped
     /// Running here, and the VM hasn't written to its terminal lately.
     case idle
-    /// Running here, and the VM has written to its terminal lately (e.g.,
-    /// Claude is working).
+    /// Running here, and the VM has written to its terminal lately (e.g., the
+    /// agent is working).
     case busy
     /// Running, but not started here (e.g., by MoatCLI).
     case runningElsewhere
@@ -60,26 +60,6 @@ public final class SessionManager {
         self.settingsManager = settingsManager
     }
 
-    /// Migrates every session in `~/.config/moat/sessions` that has only a
-    /// `.pointer` file, from earlier versions of moat, so `list()` includes
-    /// it.
-    public func migratePointers() throws {
-        let sessionsDirectory = environment.sessionsDirectory
-        guard Filesystem.isDirectory(sessionsDirectory) else {
-            return
-        }
-        let guestVM = GuestVM(environment: environment)
-        let pointerFiles = try FileManager.default
-            .contentsOfDirectory(
-                at: sessionsDirectory,
-                includingPropertiesForKeys: nil,
-            )
-            .filter { $0.pathExtension == "pointer" }
-        for pointerFile in pointerFiles {
-            try guestVM.migratePointer(file: pointerFile)
-        }
-    }
-
     /// Returns the metadata of every session in `~/.config/moat/sessions`, sorted
     /// by name.
     public func list() throws -> [SessionMetadata] {
@@ -88,11 +68,9 @@ public final class SessionManager {
             return []
         }
         let metadataFiles = try FileManager.default
-            .contentsOfDirectory(
-                at: sessionsDirectory,
-                includingPropertiesForKeys: nil,
-            )
-            .filter { $0.lastPathComponent.hasSuffix(".metadata.json") }
+            .contentsOfDirectory(atPath: sessionsDirectory.path)
+            .map { environment.metadataFile(workspaceHash: $0) }
+            .filter { Filesystem.isFile($0) }
         let sessions = try metadataFiles.map { metadataFile in
             try SessionMetadata.load(file: metadataFile)
         }
@@ -107,18 +85,18 @@ public final class SessionManager {
     }
 
     /// Starts a session for `workspace` with `options` on a terminal of
-    /// `size`, running `claude` with `claudeArguments` added. Fails if the
+    /// `size`, running its agent with `agentArguments` added. Fails if the
     /// session is already running, here or elsewhere.
     public func start(
         workspace: Workspace,
         options: SessionOptions,
-        claudeArguments: [String],
+        agentArguments: [String],
         size: TerminalSize,
     ) async throws -> Session {
         let spec = try await GuestVM(environment: environment).prepare(
             workspace: workspace,
             options: options,
-            claudeArguments: claudeArguments,
+            agentArguments: agentArguments,
             gitPath: commands.gitPath,
         )
         if let existing = localSessions[spec.name] {
@@ -157,7 +135,7 @@ public final class SessionManager {
 
     /// Removes `session` (which must be stopped or missing) from
     /// `~/.config/moat/sessions`, deleting everything moat has recorded for it,
-    /// including Claude's history. Doesn't touch its workspace.
+    /// including its agents' history. Doesn't touch its workspace.
     public func remove(session metadata: SessionMetadata) async throws {
         try await refreshRunningVMs()
         switch status(metadata: metadata) {
@@ -167,20 +145,9 @@ public final class SessionManager {
             throw MoatError.sessionRunning(metadata.workspace)
         }
 
-        // A session's files are all named for its workspace's hash.
-        let hash = metadata.workspace.hash
-        let sessionFiles = try FileManager.default
-            .contentsOfDirectory(
-                at: environment.sessionsDirectory,
-                includingPropertiesForKeys: nil,
-            )
-            .filter { file in
-                let name = file.lastPathComponent
-                return name == hash || name.hasPrefix("\(hash).")
-            }
-        for file in sessionFiles {
-            try FileManager.default.removeItem(at: file)
-        }
+        try FileManager.default.removeItem(
+            at: environment.sessionDirectory(workspaceHash: metadata.workspace.hash),
+        )
         localSessions[metadata.workspace.vmName] = nil
     }
 

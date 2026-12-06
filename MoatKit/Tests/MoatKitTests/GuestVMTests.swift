@@ -22,18 +22,23 @@ struct GuestVMTests {
     }
 
     var metadataFile: URL {
-        sessions.appendingPathComponent("\(hash).metadata.json")
+        sessions.appendingPathComponent("\(hash)/metadata.json")
+    }
+
+    /// The session's Claude directory.
+    var claude: URL {
+        sessions.appendingPathComponent("\(hash)/claude")
     }
 
     var claudeSettingsFile: URL {
-        sessions.appendingPathComponent("\(hash)/settings.json")
+        claude.appendingPathComponent("config/settings.json")
     }
 
     /// Prepares `workspace` (by default, the fixture's) with default options
     /// changed by `configure`.
     func prepare(
         workspace: Workspace? = nil,
-        claudeArguments: [String] = [],
+        agentArguments: [String] = [],
         _ configure: (inout SessionOptions) -> Void = { _ in },
     ) async throws -> VMLaunchSpec {
         var options = SessionOptions()
@@ -41,7 +46,7 @@ struct GuestVMTests {
         return try await fixture.guestVM().prepare(
             workspace: workspace ?? self.workspace,
             options: options,
-            claudeArguments: claudeArguments,
+            agentArguments: agentArguments,
             gitPath: "/usr/bin/git",
         )
     }
@@ -66,6 +71,7 @@ struct GuestVMTests {
             "-c",
             GuestVM.launchScript,
             "moat-launch",
+            "claude",
             "--permission-mode",
             "auto",
             "--model",
@@ -160,14 +166,14 @@ struct GuestVMTests {
         let link = hostSkills.appendingPathComponent("linked")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: linkedSkill)
 
-        let skills = try fixture.guestVM().hostSkills()
+        let skills = try fixture.guestVM().hostSkills(agent: .claude)
         #expect(skills.map(\.lastPathComponent) == ["linked", "zeta"])
         #expect(skills[0].path == link.path)
     }
 
     @Test
     func noHostSkillsDirectory() throws {
-        #expect(try fixture.guestVM().hostSkills().isEmpty)
+        #expect(try fixture.guestVM().hostSkills(agent: .claude).isEmpty)
     }
 
     @Test
@@ -200,7 +206,7 @@ struct GuestVMTests {
     func addWorkspaces() async throws {
         let extra = try fixture.makeDirectory("extra")
         try fixture.makeDirectory("extra/.git")
-        let spec = try await prepare(claudeArguments: ["--resume"]) {
+        let spec = try await prepare(agentArguments: ["--resume"]) {
             $0.addWorkspaces = [extra.path]
         }
         let extraGit = extra.appendingPathComponent(".git")
@@ -252,7 +258,7 @@ struct GuestVMTests {
 
     @Test
     func spec() async throws {
-        let spec = try await prepare(claudeArguments: ["--resume", "-c"]) {
+        let spec = try await prepare(agentArguments: ["--resume", "-c"]) {
             $0.permissionMode = "plan"
             $0.model = "sonnet"
             $0.cpus = 4
@@ -270,6 +276,7 @@ struct GuestVMTests {
             "-c",
             GuestVM.launchScript,
             "moat-launch",
+            "claude",
             "--permission-mode",
             "plan",
             "--model",
@@ -283,14 +290,13 @@ struct GuestVMTests {
     func mounts() async throws {
         try fixture.makeDirectory(".claude/skills/skill", base: fixture.home)
         let spec = try await prepare()
-        let state = sessions.appendingPathComponent(hash)
         let moat = fixture.home.appendingPathComponent(".config/moat")
         let skill = fixture.home.appendingPathComponent(".claude/skills/skill")
         #expect(spec.mounts.map(\.source.path) == [
-            state.path,
-            moat.appendingPathComponent("credentials.json").path,
-            sessions.appendingPathComponent("\(hash).claude.json").path,
-            sessions.appendingPathComponent("\(hash).CLAUDE.md").path,
+            claude.appendingPathComponent("config").path,
+            moat.appendingPathComponent("agents/claude/credentials.json").path,
+            claude.appendingPathComponent("claude.json").path,
+            claude.appendingPathComponent("CLAUDE.md").path,
             skill.path,
             fixture.workspace.path,
         ])
@@ -316,16 +322,17 @@ struct GuestVMTests {
     func writesState() async throws {
         _ = try await prepare()
         let fileManager = FileManager.default
-        let credentials = fixture.home.appendingPathComponent(".config/moat/credentials.json")
+        let credentials = fixture.home.appendingPathComponent(
+            ".config/moat/agents/claude/credentials.json",
+        )
         #expect(fileManager.fileExists(atPath: credentials.path))
-        #expect(Filesystem.isDirectory(sessions.appendingPathComponent(hash)))
+        #expect(Filesystem.isDirectory(claude.appendingPathComponent("config")))
         #expect(try SessionMetadata.load(file: metadataFile) == SessionMetadata(
             workspace: workspace,
             name: "workspace",
         ))
 
-        let claudeJSONFile = sessions.appendingPathComponent("\(hash).claude.json")
-        let claudeJSON = try fixture.readJSON(claudeJSONFile)
+        let claudeJSON = try fixture.readJSON(claude.appendingPathComponent("claude.json"))
         #expect(claudeJSON["hasCompletedOnboarding"] as? Bool == true)
         #expect(claudeJSON["hasSeenAutoModeEntryWarning"] as? Bool == true)
         let projects = claudeJSON["projects"] as? NSDictionary
@@ -337,7 +344,7 @@ struct GuestVMTests {
     func preservesExistingState() async throws {
         let credentials = try fixture.write(
             "secret",
-            path: ".config/moat/credentials.json",
+            path: ".config/moat/agents/claude/credentials.json",
             base: fixture.home,
         )
         _ = try await prepare()
@@ -348,8 +355,8 @@ struct GuestVMTests {
     func trustsAddedWorkspacesInExistingClaudeJSON() async throws {
         let claudeJSONFile = try fixture.write(
             #"{"custom": 1, "projects": {"/other": {"foo": 2}}}"#,
-            path: "\(hash).claude.json",
-            base: sessions,
+            path: "claude.json",
+            base: claude,
         )
         let extra = try fixture.makeDirectory("extra")
         _ = try await prepare { $0.addWorkspaces = [extra.path] }
@@ -377,67 +384,6 @@ struct GuestVMTests {
     }
 
     @Test
-    func migratePointerSeedsMetadata() throws {
-        let pointerFile = try fixture.write(
-            fixture.workspace.path,
-            path: "\(hash).pointer",
-            base: sessions,
-        )
-        try fixture.guestVM().migratePointer(file: pointerFile)
-
-        #expect(try SessionMetadata.load(file: metadataFile) == SessionMetadata(
-            workspace: workspace,
-            name: "workspace",
-        ))
-        #expect(!FileManager.default.fileExists(atPath: pointerFile.path))
-    }
-
-    @Test
-    func migratePointerKeepsExistingMetadata() throws {
-        try fixture.makeDirectory(".config/moat/sessions", base: fixture.home)
-        let existing = SessionMetadata(
-            workspace: workspace,
-            name: "renamed",
-        )
-        try existing.write(file: metadataFile)
-        let pointerFile = try fixture.write(
-            fixture.workspace.path,
-            path: "\(hash).pointer",
-            base: sessions,
-        )
-        try fixture.guestVM().migratePointer(file: pointerFile)
-
-        #expect(try SessionMetadata.load(file: metadataFile) == existing)
-        #expect(!FileManager.default.fileExists(atPath: pointerFile.path))
-    }
-
-    @Test
-    func prepareMigratesOnlyItsOwnPointer() async throws {
-        let pointerFile = try fixture.write(
-            fixture.workspace.path,
-            path: "\(hash).pointer",
-            base: sessions,
-        )
-        let other = try fixture.makeDirectory("other")
-        let otherHash = Workspace(folder: other).hash
-        let otherPointerFile = try fixture.write(
-            other.path,
-            path: "\(otherHash).pointer",
-            base: sessions,
-        )
-        _ = try await prepare()
-
-        #expect(!FileManager.default.fileExists(atPath: pointerFile.path))
-        #expect(try fixture.read(otherPointerFile) == other.path)
-        let otherMetadataFile = sessions.appendingPathComponent(
-            "\(otherHash).metadata.json",
-        )
-        #expect(
-            !FileManager.default.fileExists(atPath: otherMetadataFile.path),
-        )
-    }
-
-    @Test
     func copiesClaudeSettingsFromHost() async throws {
         try fixture.write(
             #"{"theme": "dark", "nested": {"a": [1, true]}}"#,
@@ -457,8 +403,8 @@ struct GuestVMTests {
         _ = try await prepare()
         try fixture.write(
             #"{"theme": "changed in the VM"}"#,
-            path: "\(hash)/settings.json",
-            base: sessions,
+            path: "config/settings.json",
+            base: claude,
         )
         try fixture.write(#"{"theme": "light"}"#, path: ".claude/settings.json", base: fixture.home)
         _ = try await prepare()
@@ -470,7 +416,7 @@ struct GuestVMTests {
     @Test
     func doesNotCopyClaudeSettingsWhenDisabled() async throws {
         try fixture.write(#"{"theme": "dark"}"#, path: ".claude/settings.json", base: fixture.home)
-        _ = try await prepare { $0.copyHostClaudeConfigs = false }
+        _ = try await prepare { $0.copyHostAgentConfigs = false }
         let settings = try fixture.readJSON(claudeSettingsFile)
         #expect(settings == ["autoMemoryDirectory": "~/.claude/memory"])
     }
@@ -478,13 +424,13 @@ struct GuestVMTests {
     @Test
     func keepsSessionClaudeSettingsWhenNotCopying() async throws {
         try fixture.write(#"{"theme": "dark"}"#, path: ".claude/settings.json", base: fixture.home)
-        _ = try await prepare { $0.copyHostClaudeConfigs = false }
+        _ = try await prepare { $0.copyHostAgentConfigs = false }
         try fixture.write(
             #"{"theme": "changed in the VM"}"#,
-            path: "\(hash)/settings.json",
-            base: sessions,
+            path: "config/settings.json",
+            base: claude,
         )
-        _ = try await prepare { $0.copyHostClaudeConfigs = false }
+        _ = try await prepare { $0.copyHostAgentConfigs = false }
         let settings = try fixture.readJSON(claudeSettingsFile)
         #expect(settings == ["theme": "changed in the VM"])
     }
@@ -507,7 +453,7 @@ struct GuestVMTests {
     func claudeMD() async throws {
         let prologue = claudePrologue
         #expect(prologue.hasPrefix("# Prologue"))
-        let claudeMD = sessions.appendingPathComponent("\(hash).CLAUDE.md")
+        let claudeMD = claude.appendingPathComponent("CLAUDE.md")
 
         _ = try await prepare()
         #expect(try fixture.read(claudeMD) == prologue)
@@ -521,8 +467,8 @@ struct GuestVMTests {
     @Test
     func claudeMDIsOnlyThePrologueWhenNotCopying() async throws {
         try fixture.write("host instructions", path: ".claude/CLAUDE.md", base: fixture.home)
-        _ = try await prepare { $0.copyHostClaudeConfigs = false }
-        let claudeMD = sessions.appendingPathComponent("\(hash).CLAUDE.md")
+        _ = try await prepare { $0.copyHostAgentConfigs = false }
+        let claudeMD = claude.appendingPathComponent("CLAUDE.md")
         #expect(try fixture.read(claudeMD) == claudePrologue)
     }
 

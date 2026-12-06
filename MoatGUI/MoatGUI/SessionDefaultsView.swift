@@ -3,8 +3,9 @@ import SwiftUI
 
 /// Edits the options new sessions start with, saving each change.
 struct SessionDefaultsView: View {
-    /// The skills in the host's `~/.claude/skills`, which every session gets.
-    let hostSkills: [String]
+    /// The skills in the host's config directory for each agent, like
+    /// `~/.claude/skills`, which every session gets.
+    let hostSkills: [Agent: [String]]
     /// Available VM images.
     let images: [String]
     /// Asks for an environment file, returning its path, or nil if the user
@@ -19,7 +20,7 @@ struct SessionDefaultsView: View {
 
     init(
         options: SessionOptions,
-        hostSkills: [String],
+        hostSkills: [Agent: [String]],
         images: [String],
         chooseEnvFile: @escaping () async -> String?,
         chooseSkills: @escaping () async -> [String],

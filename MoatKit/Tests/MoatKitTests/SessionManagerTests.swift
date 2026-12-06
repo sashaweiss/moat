@@ -53,12 +53,12 @@ struct SessionManagerTests {
     func start(
         _ sessionManager: SessionManager,
         options: SessionOptions = SessionOptions(),
-        claudeArguments: [String] = [],
+        agentArguments: [String] = [],
     ) async throws -> Session {
         try await sessionManager.start(
             workspace: workspace,
             options: options,
-            claudeArguments: claudeArguments,
+            agentArguments: agentArguments,
             size: TerminalSize(columns: 80, rows: 24),
         )
     }
@@ -85,12 +85,12 @@ struct SessionManagerTests {
     /// Writes metadata for a session named `name`, with workspace `/<name>`.
     @discardableResult
     func writeMetadata(name: String) throws -> SessionMetadata {
-        try fixture.makeDirectory(".config/moat/sessions", base: fixture.home)
         let metadata = SessionMetadata(
             workspace: Workspace(folder: URL(fileURLWithPath: "/\(name)")),
             name: name,
         )
         let hash = metadata.workspace.hash
+        try fixture.makeDirectory(".config/moat/sessions/\(hash)", base: fixture.home)
         try metadata.write(
             file: fixture.environment.metadataFile(workspaceHash: hash),
         )
@@ -114,27 +114,9 @@ struct SessionManagerTests {
     @Test
     func listIgnoresOtherSessionFiles() throws {
         let metadata = try writeMetadata(name: "workspace")
-        try fixture.write("{}", path: "abc.claude.json", base: sessions)
-        try fixture.write("", path: "abc.CLAUDE.md", base: sessions)
-        try fixture.write("/old", path: "abc.pointer", base: sessions)
-        try fixture.makeDirectory("abc", base: sessions)
+        try fixture.write("", path: ".DS_Store", base: sessions)
+        try fixture.makeDirectory("abc/claude", base: sessions)
         #expect(try sessionManager().list() == [metadata])
-    }
-
-    @Test
-    func migratePointers() throws {
-        let workspace = Workspace(folder: URL(fileURLWithPath: "/projects/old"))
-        let pointerFile = try fixture.write(
-            workspace.path,
-            path: "\(workspace.hash).pointer",
-            base: sessions,
-        )
-        let sessionManager = sessionManager()
-        try sessionManager.migratePointers()
-        #expect(try sessionManager.list() == [
-            SessionMetadata(workspace: workspace, name: "old"),
-        ])
-        #expect(!FileManager.default.fileExists(atPath: pointerFile.path))
     }
 
     @Test
@@ -142,7 +124,7 @@ struct SessionManagerTests {
         try writeMetadata(name: "workspace")
         let invalid = try fixture.write(
             "{",
-            path: "abc.metadata.json",
+            path: "abc/metadata.json",
             base: sessions,
         )
         #expect(throws: MoatError.invalidMetadataFile(invalid.path)) {
@@ -165,7 +147,7 @@ struct SessionManagerTests {
     }
 
     @Test
-    func startUsesOptionsAndClaudeArguments() async throws {
+    func startUsesOptionsAndAgentArguments() async throws {
         // The VM command prints the parts of the spec it's given.
         let sessionManager = sessionManager(startVM: { spec in
             ["/bin/echo", spec.image, spec.memory] + spec.command
@@ -176,7 +158,7 @@ struct SessionManagerTests {
         let session = try await start(
             sessionManager,
             options: options,
-            claudeArguments: ["--resume"],
+            agentArguments: ["--resume"],
         )
 
         var outputBytes: [UInt8] = []
@@ -295,7 +277,7 @@ struct SessionManagerTests {
         let second = try await sessionManager.start(
             workspace: Workspace(folder: other),
             options: SessionOptions(),
-            claudeArguments: [],
+            agentArguments: [],
             size: TerminalSize(columns: 80, rows: 24),
         )
         try await waitForOutput("ready", session: first)
@@ -489,7 +471,7 @@ struct SessionManagerTests {
         try await sessionManager.remove(session: metadata)
         let remaining = try FileManager.default
             .contentsOfDirectory(atPath: sessions.path)
-        #expect(!remaining.contains { $0.hasPrefix(hash) })
+        #expect(remaining == [other.workspace.hash])
         #expect(try sessionManager.list() == [other])
         #expect(sessionManager.localSession(workspace: workspace) == nil)
         #expect(Filesystem.isDirectory(fixture.workspace))

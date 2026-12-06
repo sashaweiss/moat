@@ -6,8 +6,9 @@ import SwiftUI
 struct StartSessionOptionsView: View {
     let name: String
     let workspace: Workspace
-    /// The skills in the host's `~/.claude/skills`, which every session gets.
-    let hostSkills: [String]
+    /// The skills in the host's config directory for each agent, like
+    /// `~/.claude/skills`, which every session gets.
+    let hostSkills: [Agent: [String]]
     /// Available VM images.
     let images: [String]
     /// Asks for an environment file, returning its path, or nil if the user
@@ -25,7 +26,7 @@ struct StartSessionOptionsView: View {
         name: String,
         workspace: Workspace,
         options: SessionOptions,
-        hostSkills: [String],
+        hostSkills: [Agent: [String]],
         images: [String],
         chooseEnvFile: @escaping () async -> String?,
         chooseSkills: @escaping () async -> [String],
@@ -44,7 +45,7 @@ struct StartSessionOptionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Run Claude in \"\(name)\"?")
+                Text("Run \(options.agent.displayName) in \"\(name)\"?")
                     .font(.title3.weight(.semibold))
                 Text(workspace.path)
                     .font(.callout)

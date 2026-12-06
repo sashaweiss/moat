@@ -7,6 +7,8 @@ public enum MoatError: Error, Equatable, CustomStringConvertible, LocalizedError
     case duplicateSkill(String)
     case invalidSettingsFile(String, reason: String)
     case invalidMetadataFile(String)
+    case invalidStateVersionFile(String)
+    case moatDirectoryConflict(legacy: String, current: String)
     case sessionAlreadyRunning(Workspace)
     case sessionRunningElsewhere(Workspace)
     case sessionRunning(Workspace)
@@ -24,6 +26,10 @@ public enum MoatError: Error, Equatable, CustomStringConvertible, LocalizedError
             "invalid settings file \(path): \(reason)"
         case .invalidMetadataFile(let path):
             "invalid session metadata file: \(path)"
+        case .invalidStateVersionFile(let path):
+            "invalid state version file: \(path)"
+        case .moatDirectoryConflict(let legacy, let current):
+            "both \(legacy) and \(current) exist; merge them into \(current), then retry"
         case .sessionRunning(let workspace):
             "the session for \(workspace) is running"
         case .sessionRunningElsewhere(let workspace):

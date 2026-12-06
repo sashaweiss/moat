@@ -23,8 +23,9 @@ struct SessionOptionsView: View {
     private static let skillsRowHeight: CGFloat = 24
 
     @Binding var options: SessionOptions
-    /// The skills in the host's `~/.claude/skills`, which every session gets.
-    let hostSkills: [String]
+    /// The skills in the host's config directory for each agent, like
+    /// `~/.claude/skills`, which every session gets.
+    let hostSkills: [Agent: [String]]
     /// Available VM images.
     let images: [String]
     /// Asks for an environment file, returning its path, or nil if the user
@@ -93,6 +94,9 @@ struct SessionOptionsView: View {
 
     private var generalOptions: some View {
         Grid(alignment: .leading, verticalSpacing: 12) {
+            optionRow(title: "Agent:") {
+                agentField
+            }
             optionRow(title: "Git access:") {
                 gitAccessField
             }
@@ -102,10 +106,23 @@ struct SessionOptionsView: View {
             optionRow(title: "Extra skills:", alignment: .top) {
                 skillsField
             }
-            optionRow(title: "Permission mode:") {
-                permissionModeField
+            switch options.agent {
+            case .claude:
+                optionRow(title: "Permission mode:") {
+                    permissionModeField
+                }
             }
         }
+    }
+
+    private var agentField: some View {
+        Picker("Agent", selection: $options.agent) {
+            ForEach(Agent.allCases, id: \.self) { agent in
+                Text(agent.displayName).tag(agent)
+            }
+        }
+        .labelsHidden()
+        .fixedSize()
     }
 
     private var gitAccessField: some View {
@@ -123,7 +140,7 @@ struct SessionOptionsView: View {
                 // Tighter than a `Label`'s spacing between icon and text.
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                    Text("Claude can commit and rewrite history.")
+                    Text("\(options.agent.displayName) can commit and rewrite history.")
                 }
                 .foregroundStyle(.orange)
             }
@@ -163,14 +180,15 @@ struct SessionOptionsView: View {
     private var skillsField: some View {
         VStack(spacing: 0) {
             List(selection: $selectedSkills) {
-                ForEach(hostSkills, id: \.self) { skill in
+                ForEach(agentHostSkills, id: \.self) { skill in
                     Text(displayPath(path: skill))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .foregroundStyle(.secondary)
-                        .help(
-                            "Every session gets the skills in ~/.claude/skills.",
-                        )
+                        .help("""
+                        Every session gets the skills in \
+                        ~/\(options.agent.configPath)/skills.
+                        """)
                         .selectionDisabled()
                 }
                 ForEach(options.addSkills, id: \.self) { skill in
@@ -181,7 +199,7 @@ struct SessionOptionsView: View {
             }
             .listStyle(.plain)
             .alternatingRowBackgrounds(
-                hostSkills.isEmpty && options.addSkills.isEmpty
+                agentHostSkills.isEmpty && options.addSkills.isEmpty
                     ? .disabled
                     : .enabled,
             )
@@ -190,7 +208,7 @@ struct SessionOptionsView: View {
                 height: CGFloat(Self.skillsVisibleRows) * Self.skillsRowHeight,
             )
             .overlay {
-                if hostSkills.isEmpty, options.addSkills.isEmpty {
+                if agentHostSkills.isEmpty, options.addSkills.isEmpty {
                     Text("No Extra Skills")
                         .foregroundStyle(.secondary)
                 }
@@ -233,6 +251,11 @@ struct SessionOptionsView: View {
             RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(.separator)
         }
+    }
+
+    /// The host's skills for `options`' agent.
+    private var agentHostSkills: [String] {
+        hostSkills[options.agent] ?? []
     }
 
     /// An icon for a button in the bar beneath the skills, sized so the
@@ -312,10 +335,10 @@ struct SessionOptionsView: View {
                 .labelsHidden()
                 .frame(width: 80)
             }
-            optionRow(title: "Use host's Claude configs?") {
+            optionRow(title: "Use host's \(options.agent.displayName) configs?") {
                 Toggle(
-                    "Use host's Claude configs?",
-                    isOn: $options.copyHostClaudeConfigs,
+                    "Use host's \(options.agent.displayName) configs?",
+                    isOn: $options.copyHostAgentConfigs,
                 )
                 .labelsHidden()
             }

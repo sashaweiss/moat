@@ -90,7 +90,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.prompt = "Add"
-        panel.message = "Choose a folder for Claude to work in."
+        panel.message = "Choose a folder for an agent to work in."
         let response = await panel.beginSheetModal(for: window)
         switch response {
         case .OK:
@@ -191,7 +191,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate {
         let alert = NSAlert()
         alert.messageText = "Remove session \"\(session.name)\"?"
         alert.informativeText = """
-        This permanently deletes Claude history and settings for \
+        This permanently deletes agent history and settings for \
         "\(session.workspace.path)".
         """
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true

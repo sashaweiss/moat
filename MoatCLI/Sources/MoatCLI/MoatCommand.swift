@@ -7,6 +7,8 @@ import System
 import SystemPackage
 #endif
 
+extension Agent: @retroactive ExpressibleByArgument {}
+
 extension GitAccessMode: @retroactive ExpressibleByArgument {}
 
 extension Workspace: @retroactive ExpressibleByArgument {
@@ -20,9 +22,9 @@ struct MoatCommand: AsyncParsableCommand {
     static var configuration: CommandConfiguration {
         CommandConfiguration(
             commandName: "moat",
-            abstract: "Runs Claude Code in a sandboxed VM with the given <workspace> directory mounted.",
+            abstract: "Runs a coding agent in a sandboxed VM with the given <workspace> directory mounted.",
             discussion: """
-            Any additional arguments are forwarded to `claude` inside the container. \
+            Any additional arguments are forwarded to the agent inside the container. \
             Defaults may be set in ~/.config/moat/settings.json.
             """,
             version: moatVersion,
@@ -32,10 +34,13 @@ struct MoatCommand: AsyncParsableCommand {
     @Argument(help: "directory to mount as the workspace in the container")
     var workspace: Workspace
 
+    @Option(help: "agent to run in the VM (default: claude)")
+    var agent: Agent?
+
     @Option(
         name: .customLong("add-skill"),
         help: ArgumentHelp(
-            "skill directory to mount into the container, in addition to the host's ~/.claude/skills",
+            "skill directory to mount into the container, in addition to the host's, like ~/.claude/skills",
             valueName: "dir",
         ),
         completion: .directory,
@@ -45,7 +50,7 @@ struct MoatCommand: AsyncParsableCommand {
     @Option(
         name: [.customLong("add-workspace"), .customLong("aw")],
         help: ArgumentHelp(
-            "additional directory to mount into the container and add to Claude",
+            "additional directory to mount into the container and add to the agent",
             valueName: "dir",
         ),
         completion: .directory,
@@ -54,9 +59,9 @@ struct MoatCommand: AsyncParsableCommand {
 
     @Flag(
         inversion: .prefixedNo,
-        help: "copy the host's ~/.claude/settings.json and CLAUDE.md into the session (default: true)",
+        help: "copy the host's agent configs, like ~/.claude/settings.json and CLAUDE.md, into the session (default: true)",
     )
-    var copyHostClaudeConfigs: Bool?
+    var copyHostAgentConfigs: Bool?
 
     @Option(help: "number of CPUs for the VM (default: 2)")
     var cpus: Int?
@@ -82,15 +87,15 @@ struct MoatCommand: AsyncParsableCommand {
     @Option(help: "Claude model for the session; defaults to the latest Opus (default: opus)")
     var model: String?
 
-    @Option(help: "Claude Code permission mode (default: auto)")
+    @Option(help: "Claude Code permission mode; only applies to Claude (default: auto)")
     var permissionMode: String?
 
     @Argument(parsing: .allUnrecognized, help: .hidden)
-    var claudeArguments: [String] = []
+    var agentArguments: [String] = []
 
     func run() async throws {
         let environment = HostEnvironment()
-        try Self.migrateMoatDir(environment: environment)
+        try Self.migrate(environment: environment)
         let settingsManager = try await SettingsManager.load(environment: environment)
         let options = options(defaults: await settingsManager.sessionOptions)
         let sessionManager = await SessionManager(
@@ -98,12 +103,18 @@ struct MoatCommand: AsyncParsableCommand {
             settingsManager: settingsManager,
         )
 
-        print("moat: run claude in \"\(workspace.name)\" with permission mode \"\(options.permissionMode)\"?")
+        switch options.agent {
+        case .claude:
+            print("""
+            moat: run claude in "\(workspace.name)" with permission mode \
+            "\(options.permissionMode)"?
+            """)
+        }
         for addedWorkspace in options.addWorkspaces {
             print("Also adding workspace: \(addedWorkspace)")
         }
         if options.gitAccessMode == .write {
-            print("WARNING: claude will have write access to git!")
+            print("WARNING: \(options.agent.rawValue) will have write access to git!")
         }
         for warning in options.checkWarnings() {
             print("WARNING: \(warning)")
@@ -122,7 +133,7 @@ struct MoatCommand: AsyncParsableCommand {
             sessionManager: sessionManager,
             workspace: workspace,
             options: options,
-            claudeArguments: claudeArguments,
+            agentArguments: agentArguments,
         )
         switch state {
         case .exited(let code):
@@ -138,34 +149,34 @@ struct MoatCommand: AsyncParsableCommand {
         }
     }
 
-    /// Asks to migrate `environment`'s legacy moat directory, if needed, and migrates it. Exits
-    /// if the user declines, or if the migration can't be done.
-    static func migrateMoatDir(environment: HostEnvironment) throws {
-        let legacyMoatDirPath = environment.legacyMoatDirectory.path
-        let moatDirPath = environment.moatDirectory.path
-        switch environment.moatDirMigrationStatus {
-        case .notNeeded:
-            return
-        case .conflict:
-            print("moat: both \(legacyMoatDirPath) and \(moatDirPath) exist.")
-            print("Merge them into \(moatDirPath), then retry.")
-            throw ExitCode.failure
-        case .needed:
-            break
-        }
+    /// Runs each migration `environment`'s state needs, asking first. Exits if
+    /// the user declines one, or if one can't be done.
+    static func migrate(environment: HostEnvironment) throws {
+        let migrator = Migrator(environment: environment)
+        while true {
+            let migration: Migration?
+            do {
+                migration = try migrator.nextMigration()
+            } catch {
+                print("moat: \(error)")
+                throw ExitCode.failure
+            }
+            guard let migration else {
+                return
+            }
 
-        print("WARNING: moat's state directory has changed.")
-        print("Auto-migrate from \(legacyMoatDirPath) to \(moatDirPath)?")
-        print("[y/n] ", terminator: "")
-        fflush(nil)
-        guard
-            let answer = readLine(),
-            answer.trimmingCharacters(in: .whitespaces).lowercased() == "y"
-        else {
-            print("moat: \(legacyMoatDirPath) must be moved to \(moatDirPath) to continue.")
-            throw ExitCode.failure
+            print("WARNING: \(migration.summary(environment: environment))")
+            print("[y/n] ", terminator: "")
+            fflush(nil)
+            guard
+                let answer = readLine(),
+                answer.trimmingCharacters(in: .whitespaces).lowercased() == "y"
+            else {
+                print("moat: can't continue without migrating.")
+                throw ExitCode.failure
+            }
+            try migrator.run(migration)
         }
-        try environment.migrateMoatDir()
     }
 
     /// Starts a session for `workspace` with `sessionManager`, attached to
@@ -175,7 +186,7 @@ struct MoatCommand: AsyncParsableCommand {
         sessionManager: SessionManager,
         workspace: Workspace,
         options: SessionOptions,
-        claudeArguments: [String],
+        agentArguments: [String],
     ) async throws -> Session.State {
         let stdin = FileDescriptor.standardInput
         let stdout = FileDescriptor.standardOutput
@@ -189,7 +200,7 @@ struct MoatCommand: AsyncParsableCommand {
         let session = try await sessionManager.start(
             workspace: workspace,
             options: options,
-            claudeArguments: claudeArguments,
+            agentArguments: agentArguments,
             size: try TerminalSize(terminal: stdin),
         )
 
@@ -241,10 +252,13 @@ struct MoatCommand: AsyncParsableCommand {
     /// arguments.
     func options(defaults: SessionOptions) -> SessionOptions {
         var options = defaults
+        if let agent {
+            options.agent = agent
+        }
         options.addSkills += addSkills
         options.addWorkspaces += addWorkspaces
-        if let copyHostClaudeConfigs {
-            options.copyHostClaudeConfigs = copyHostClaudeConfigs
+        if let copyHostAgentConfigs {
+            options.copyHostAgentConfigs = copyHostAgentConfigs
         }
         if let cpus {
             options.cpus = cpus

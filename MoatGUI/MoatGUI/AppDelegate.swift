@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     override init() {
         let environment = HostEnvironment()
-        Self.migrateMoatDir(environment: environment)
+        Self.migrate(environment: environment)
 
         do {
             self.settingsManager = try SettingsManager.load(environment: environment)
@@ -51,60 +51,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         super.init()
     }
 
-    /// Asks to migrate `environment`'s legacy moat directory, if needed, and migrates it. Exits
-    /// if the user declines, or if the migration can't be done.
-    private static func migrateMoatDir(environment: HostEnvironment) {
-        let legacyMoatDirPath = environment.legacyMoatDirectory.path
-        let moatDirPath = environment.moatDirectory.path
-        switch environment.moatDirMigrationStatus {
-        case .notNeeded:
-            return
-        case .conflict:
+    /// Runs each migration `environment`'s state needs, asking first. Exits if
+    /// the user declines one, or if one can't be done.
+    private static func migrate(environment: HostEnvironment) {
+        let migrator = Migrator(environment: environment)
+        while true {
+            let migration: Migration?
+            do {
+                migration = try migrator.nextMigration()
+            } catch {
+                Logger.error("Couldn't check for migrations: \(error)")
+                let alert = NSAlert(error: error)
+                alert.messageText = "Moat can't migrate its settings and sessions."
+                alert.informativeText = "\(error)"
+                alert.runModal()
+                exit(1)
+            }
+            guard let migration else {
+                return
+            }
+
             let alert = NSAlert()
-            alert.messageText = "Moat found settings and sessions in two places."
-            alert.informativeText = """
-            Both \(legacyMoatDirPath) and \(moatDirPath) exist. Merge them into \
-            \(moatDirPath), then reopen Moat.
-            """
-            alert.runModal()
-            exit(1)
-        case .needed:
-            break
-        }
+            alert.alertStyle = .warning
+            alert.messageText = "Moat needs to migrate its settings and sessions."
+            alert.informativeText = migration.summary(environment: environment)
+            alert.addButton(withTitle: "Migrate")
+            alert.addButton(withTitle: "Quit")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                break
+            default:
+                exit(1)
+            }
 
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Moat's state directory has changed."
-        alert.informativeText = "Auto-migrate from \(legacyMoatDirPath) to \(moatDirPath)?"
-        alert.addButton(withTitle: "Migrate")
-        alert.addButton(withTitle: "Quit")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            break
-        default:
-            exit(1)
-        }
-
-        do {
-            try environment.migrateMoatDir()
-        } catch {
-            Logger.error("Couldn't migrate \(legacyMoatDirPath): \(error)")
-            let alert = NSAlert(error: error)
-            alert.messageText = "Moat couldn't move its settings and sessions."
-            alert.informativeText = """
-            Move \(legacyMoatDirPath) to \(moatDirPath), then reopen Moat.
-
-            \(error)
-            """
-            alert.runModal()
-            exit(1)
+            do {
+                try migrator.run(migration)
+            } catch {
+                Logger.error("Couldn't run migration \(migration): \(error)")
+                let alert = NSAlert(error: error)
+                alert.messageText = "Moat couldn't migrate its settings and sessions."
+                alert.informativeText = "\(error)"
+                alert.runModal()
+                exit(1)
+            }
         }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.mainMenu = makeMainMenu()
 
-        sessionsModel.migratePointers()
         sessionsModel.reloadSessions()
         Task {
             await sessionsModel.updateStatuses()

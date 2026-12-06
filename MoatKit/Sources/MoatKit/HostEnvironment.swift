@@ -8,9 +8,9 @@ public struct HostEnvironment: Sendable {
         self.homeDirectory = homeDirectory
     }
 
-    /// The host's `~/.claude`.
-    public var claudeDirectory: URL {
-        homeDirectory.appendingPathComponent(".claude")
+    /// The host's config directory for `agent`, like `~/.claude`.
+    public func configDirectory(agent: Agent) -> URL {
+        homeDirectory.appendingPathComponent(agent.configPath)
     }
 
     /// `~/.config/moat`, where moat stores its settings and session state.
@@ -28,15 +28,37 @@ public struct HostEnvironment: Sendable {
         moatDirectory.appendingPathComponent("settings.json")
     }
 
+    /// `~/.config/moat/state-version`, which holds the last `Migration` moat's state has had.
+    var stateVersionFile: URL {
+        moatDirectory.appendingPathComponent("state-version")
+    }
+
+    /// Where moat stores state for `agent` that's shared by every session.
+    func agentDirectory(agent: Agent) -> URL {
+        moatDirectory.appendingPathComponent("agents/\(agent.rawValue)")
+    }
+
     var sessionsDirectory: URL {
         moatDirectory.appendingPathComponent("sessions")
     }
 
+    /// Where moat stores everything for the session whose workspace has
+    /// `workspaceHash`.
+    func sessionDirectory(workspaceHash: String) -> URL {
+        sessionsDirectory.appendingPathComponent(workspaceHash)
+    }
+
     /// The metadata for the session whose workspace has `workspaceHash`.
     func metadataFile(workspaceHash: String) -> URL {
-        sessionsDirectory.appendingPathComponent(
-            "\(workspaceHash).metadata.json",
-        )
+        sessionDirectory(workspaceHash: workspaceHash)
+            .appendingPathComponent("metadata.json")
+    }
+
+    /// Where moat stores `agent`'s state for the session whose workspace has
+    /// `workspaceHash`.
+    func sessionAgentDirectory(workspaceHash: String, agent: Agent) -> URL {
+        sessionDirectory(workspaceHash: workspaceHash)
+            .appendingPathComponent(agent.rawValue)
     }
 
     // Because a Mac host can't easily share auth credentials with Claude in a
@@ -44,40 +66,7 @@ public struct HostEnvironment: Sendable {
     // https://github.com/anthropics/claude-code/issues/1414), we'll store the
     // in-VM auth credentials in ~/.config/moat so we can share them across moat
     // sessions.
-    var credentialsFile: URL {
-        moatDirectory.appendingPathComponent("credentials.json")
-    }
-
-    // MARK: - ~/.moat -> ~/.config/moat migration
-
-    /// Whether `legacyMoatDirectory` needs migrating to `moatDirectory`.
-    public enum MoatDirMigrationStatus: Sendable {
-        /// There's no `legacyMoatDirectory`.
-        case notNeeded
-        /// There's a `legacyMoatDirectory`, and no `moatDirectory`.
-        case needed
-        /// Both `legacyMoatDirectory` and `moatDirectory` exist.
-        case conflict
-    }
-
-    public var moatDirMigrationStatus: MoatDirMigrationStatus {
-        let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: legacyMoatDirectory.path) else {
-            return .notNeeded
-        }
-        guard fileManager.fileExists(atPath: moatDirectory.path) else {
-            return .needed
-        }
-        return .conflict
-    }
-
-    /// Moves `legacyMoatDirectory` to `moatDirectory`. Fails if `moatDirectory` exists.
-    public func migrateMoatDir() throws {
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(
-            at: moatDirectory.deletingLastPathComponent(),
-            withIntermediateDirectories: true,
-        )
-        try fileManager.moveItem(at: legacyMoatDirectory, to: moatDirectory)
+    var claudeCredentialsFile: URL {
+        agentDirectory(agent: .claude).appendingPathComponent("credentials.json")
     }
 }
