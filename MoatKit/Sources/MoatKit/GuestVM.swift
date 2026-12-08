@@ -98,34 +98,30 @@ public struct GuestVM: Sendable {
 
         // We'll mount the workspace in the VM at the same absolute path as on
         // the host, and run the agent from there. We'll also mount the
-        // workspace's "common git dir" (either .git/, or if we're a worktree
-        // then the .git/ of the main worktree) at its absolute path as on the
-        // host.
+        // workspace's "common git dir" at its absolute path as on the host, if
+        // it's outside the workspaces (e.g., the main worktree's .git/ for a
+        // worktree).
         //
         // This ensures that git operations in the workspace work as they do on
         // the host, without having to worry about the paths a worktree (or any
         // submodules, or submodules in a worktree) might expect for .git
         // contents.
-        //
-        // Also apply the git mount mode to any nested repos in the workspace
-        // (e.g., independent clones), since they'd otherwise be writable via
-        // the workspace mount.
         var gitDirectories: [URL] = []
         for workspace in workspaces {
-            if
+            guard
                 let commonDirectory = try await Git.commonDirectory(
                     workspace: workspace.url,
                     gitPath: gitPath,
                 )
-            {
-                gitDirectories.append(commonDirectory)
+            else {
+                continue
             }
-            gitDirectories += try Git.directories(root: workspace.url)
-        }
-        var uniqueGitDirectories: [URL] = []
-        for gitDirectory in gitDirectories {
-            if !uniqueGitDirectories.contains(where: { $0.path == gitDirectory.path }) {
-                uniqueGitDirectories.append(gitDirectory)
+            let isInWorkspace = workspaces.contains { other in
+                commonDirectory.path.hasPrefix(other.path + "/")
+            }
+            let isDuplicate = gitDirectories.contains { $0.path == commonDirectory.path }
+            if !isInWorkspace, !isDuplicate {
+                gitDirectories.append(commonDirectory)
             }
         }
 
@@ -162,11 +158,6 @@ public struct GuestVM: Sendable {
             ))
         }
 
-        // We mount the git dir read-only by default so that all changes made
-        // inside the moat session are obvious from the host (no possibility
-        // for commits, ignoring, etc.). However, if specifically requested
-        // we'll allow git dir write access.
-        //
         // Mounts nested inside other mounts must come after their parent.
         // Sorting by path puts parents before children.
         for workspace in workspaces.sorted(by: { $0.path < $1.path }) {
@@ -176,15 +167,11 @@ public struct GuestVM: Sendable {
                 access: .readWrite,
             ))
         }
-        let gitAccess: Mount.Access = switch options.gitAccessMode {
-        case .read: .readOnly
-        case .write: .readWrite
-        }
-        for gitDirectory in uniqueGitDirectories {
+        for gitDirectory in gitDirectories {
             mounts.append(Mount(
                 source: gitDirectory,
                 destination: gitDirectory.path,
-                access: gitAccess,
+                access: .readWrite,
             ))
         }
 

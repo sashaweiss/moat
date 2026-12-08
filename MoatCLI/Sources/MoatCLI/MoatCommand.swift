@@ -9,8 +9,6 @@ import SystemPackage
 
 extension Agent: @retroactive ExpressibleByArgument {}
 
-extension GitAccessMode: @retroactive ExpressibleByArgument {}
-
 extension Workspace: @retroactive ExpressibleByArgument {
     public init?(argument: String) {
         self.init(folder: URL(fileURLWithPath: argument))
@@ -75,9 +73,6 @@ struct MoatCommand: AsyncParsableCommand {
     )
     var envFile: String?
 
-    @Option(help: "mount the git directory read-only or read-write (default: read)")
-    var gitAccessMode: GitAccessMode?
-
     @Option(help: "image to run in the VM (default: moat:base)")
     var image: String?
 
@@ -113,10 +108,7 @@ struct MoatCommand: AsyncParsableCommand {
         for addedWorkspace in options.addWorkspaces {
             print("Also adding workspace: \(addedWorkspace)")
         }
-        if options.gitAccessMode == .write {
-            print("WARNING: \(options.agent.rawValue) will have write access to git!")
-        }
-        for warning in options.checkWarnings() {
+        for warning in await settingsManager.warnings + options.checkWarnings() {
             print("WARNING: \(warning)")
         }
         print("[y/n] ", terminator: "")
@@ -265,9 +257,6 @@ struct MoatCommand: AsyncParsableCommand {
         }
         if let envFile {
             options.envFile = envFile
-        }
-        if let gitAccessMode {
-            options.gitAccessMode = gitAccessMode
         }
         if let image {
             options.image = image

@@ -205,25 +205,20 @@ struct GuestVMTests {
     @Test
     func addWorkspaces() async throws {
         let extra = try fixture.makeDirectory("extra")
-        try fixture.makeDirectory("extra/.git")
         let spec = try await prepare(agentArguments: ["--resume"]) {
             $0.addWorkspaces = [extra.path]
         }
-        let extraGit = extra.appendingPathComponent(".git")
-        #expect(spec.mounts.suffix(3).map(\.source.path) == [
+        #expect(spec.mounts.suffix(2).map(\.source.path) == [
             extra.path,
             fixture.workspace.path,
-            extraGit.path,
         ])
-        #expect(spec.mounts.suffix(3).map(\.destination) == [
+        #expect(spec.mounts.suffix(2).map(\.destination) == [
             extra.path,
             fixture.workspace.path,
-            extraGit.path,
         ])
-        #expect(spec.mounts.suffix(3).map(\.access) == [
+        #expect(spec.mounts.suffix(2).map(\.access) == [
             .readWrite,
             .readWrite,
-            .readOnly,
         ])
         #expect(spec.workingDirectory == fixture.workspace.path)
         #expect(spec.command.suffix(3) == ["--add-dir", extra.path, "--resume"])
@@ -473,28 +468,12 @@ struct GuestVMTests {
     }
 
     @Test
-    func gitMountsAreReadOnlyByDefault() async throws {
+    func gitDirectoriesInTheWorkspaceArentMountedSeparately() async throws {
         try await fixture.git("init", "-q", ".", directory: fixture.workspace)
         let nested = try fixture.makeDirectory("nested", base: fixture.workspace)
         try await fixture.git("init", "-q", ".", directory: nested)
-
         let spec = try await prepare()
-        let gitMounts = spec.mounts.suffix(2)
-        #expect(gitMounts.map(\.source.path) == [
-            fixture.workspace.appendingPathComponent(".git").path,
-            nested.appendingPathComponent(".git").path,
-        ])
-        #expect(gitMounts.map(\.destination) == gitMounts.map(\.source.path))
-        #expect(gitMounts.allSatisfy { $0.access == .readOnly })
-    }
-
-    @Test
-    func gitMountsAreWritableOnRequest() async throws {
-        try await fixture.git("init", "-q", ".", directory: fixture.workspace)
-        let spec = try await prepare { $0.gitAccessMode = .write }
-        let gitDirectory = fixture.workspace.appendingPathComponent(".git")
-        #expect(spec.mounts.last?.source.path == gitDirectory.path)
-        #expect(spec.mounts.last?.access == .readWrite)
+        #expect(spec.mounts.last?.source.path == fixture.workspace.path)
     }
 
     @Test
@@ -518,25 +497,7 @@ struct GuestVMTests {
 
         let spec = try await prepare()
         #expect(spec.mounts.last?.source.path == main.appendingPathComponent(".git").path)
-        #expect(spec.mounts.last?.access == .readOnly)
-    }
-
-    @Test
-    func ignoresSymlinkedGitDirectories() async throws {
-        let elsewhere = try fixture.makeDirectory("elsewhere")
-        try await fixture.git("init", "-q", ".", directory: elsewhere)
-        let nested = try fixture.makeDirectory("nested", base: fixture.workspace)
-        try FileManager.default.createSymbolicLink(
-            at: nested.appendingPathComponent(".git"),
-            withDestinationURL: elsewhere.appendingPathComponent(".git"),
-        )
-        try FileManager.default.createSymbolicLink(
-            at: fixture.workspace.appendingPathComponent("linked-repo"),
-            withDestinationURL: elsewhere,
-        )
-
-        let spec = try await prepare()
-        #expect(spec.mounts.last?.source.path == fixture.workspace.path)
+        #expect(spec.mounts.last?.access == .readWrite)
     }
 
     @Test

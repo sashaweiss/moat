@@ -97,9 +97,6 @@ struct SessionOptionsView: View {
             optionRow(title: "Agent:") {
                 agentField
             }
-            optionRow(title: "Git access:") {
-                gitAccessField
-            }
             optionRow(title: "Environment file:") {
                 envFileField
             }
@@ -123,28 +120,6 @@ struct SessionOptionsView: View {
         }
         .labelsHidden()
         .fixedSize()
-    }
-
-    private var gitAccessField: some View {
-        HStack {
-            Picker("Git access", selection: $options.gitAccessMode) {
-                Text("Read-only").tag(GitAccessMode.read)
-                Text("Read-write").tag(GitAccessMode.write)
-            }
-            .labelsHidden()
-            .fixedSize()
-            switch options.gitAccessMode {
-            case .read:
-                EmptyView()
-            case .write:
-                // Tighter than a `Label`'s spacing between icon and text.
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                    Text("\(options.agent.displayName) can commit and rewrite history.")
-                }
-                .foregroundStyle(.orange)
-            }
-        }
     }
 
     private var envFileField: some View {

@@ -39,6 +39,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             alert.runModal()
             exit(1)
         }
+        for warning in settingsManager.warnings {
+            Logger.warn("Settings: \(warning)")
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Continue with these settings?"
+            alert.informativeText = warning
+            alert.addButton(withTitle: "Continue")
+            alert.addButton(withTitle: "Quit")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                break
+            default:
+                exit(1)
+            }
+        }
         self.sessionManager = SessionManager(
             environment: environment,
             settingsManager: settingsManager,

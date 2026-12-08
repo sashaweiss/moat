@@ -27,30 +27,4 @@ enum Git {
         }
         return URL(fileURLWithPath: path)
     }
-
-    /// Returns all .git/ directories at or below `root`. Doesn't include or
-    /// follow symlinks.
-    static func directories(root: URL) throws -> [URL] {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
-        guard
-            let enumerator = FileManager.default.enumerator(
-                at: root,
-                includingPropertiesForKeys: keys,
-            )
-        else {
-            return []
-        }
-        var gitDirectories: [URL] = []
-        for case let url as URL in enumerator where url.lastPathComponent == ".git" {
-            let values = try url.resourceValues(forKeys: Set(keys))
-            guard values.isDirectory == true else {
-                continue
-            }
-            enumerator.skipDescendants()
-            if values.isSymbolicLink != true {
-                gitDirectories.append(url)
-            }
-        }
-        return gitDirectories
-    }
 }

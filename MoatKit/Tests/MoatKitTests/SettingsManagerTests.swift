@@ -59,6 +59,29 @@ struct SettingsManagerTests {
     }
 
     @Test
+    func warnsAboutGitAccessMode() throws {
+        #expect(settingsManager.warnings.isEmpty)
+        let url = try fixture.write(
+            #"{"sessionDefaults": {"gitAccessMode": "read"}}"#,
+            path: ".config/moat/settings.json",
+            base: fixture.home,
+        )
+        try settingsManager.load()
+        #expect(settingsManager.warnings == [
+            """
+            moat no longer supports read-only .git directories, and ignores "gitAccessMode" in \
+            \(url.path). You may want to include instructions about treating git as read-only \
+            to your agent instructions, such as a CLAUDE.md.
+            """,
+        ])
+
+        // Saving drops the key.
+        try settingsManager.save(sessionOptions: settingsManager.sessionOptions)
+        try settingsManager.load()
+        #expect(settingsManager.warnings.isEmpty)
+    }
+
+    @Test
     func failedLoadKeepsCurrentSettings() throws {
         let url = try fixture.write(
             #"{"sessionDefaults": {"model": "sonnet"}}"#,

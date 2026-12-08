@@ -18,6 +18,10 @@ public final class SettingsManager {
     /// The commands moat runs on this Mac, from `hostSettings`.
     public private(set) var hostCommands: HostCommands
 
+    /// Problems with `settings.json` that don't prevent moat from running,
+    /// such as keys for removed features.
+    public private(set) var warnings: [String] = []
+
     init(environment: HostEnvironment, hostCommands: HostCommands) {
         self.environment = environment
         self.hostCommands = hostCommands
@@ -55,6 +59,7 @@ public final class SettingsManager {
         hostSettings = settings.hostSettings
         sessionOptions = settings.sessionDefaults
         hostCommands = Container.hostCommands(settings: hostSettings)
+        warnings = settings.deprecatedSettings.warnings(file: file)
     }
 
     /// Saves `sessionOptions` as the `sessionDefaults` in `settings.json`,
@@ -106,6 +111,8 @@ private struct SettingsFile: Codable {
 
     var hostSettings = HostSettings()
     var sessionDefaults = SessionOptions()
+    /// Not encoded, so saving settings removes them.
+    var deprecatedSettings = DeprecatedSettings()
 
     init() {}
 
@@ -120,11 +127,52 @@ private struct SettingsFile: Codable {
         sessionDefaults = try container
             .decodeIfPresent(SessionOptions.self, forKey: .sessionDefaults)
             ?? sessionDefaults
+        deprecatedSettings = try DeprecatedSettings(from: decoder)
     }
 
     func encode(to encoder: any Encoder) throws {
         try hostSettings.encode(to: encoder)
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(sessionDefaults, forKey: .sessionDefaults)
+    }
+}
+
+// MARK: -
+
+/// Keys in `settings.json` for removed features, which moat ignores.
+private struct DeprecatedSettings: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case sessionDefaults
+    }
+
+    private enum SessionDefaultsKeys: String, CodingKey {
+        case gitAccessMode
+    }
+
+    var hasGitAccessMode = false
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let sessionDefaults = try? container.nestedContainer(
+            keyedBy: SessionDefaultsKeys.self,
+            forKey: .sessionDefaults,
+        )
+        hasGitAccessMode = sessionDefaults?.contains(.gitAccessMode) ?? false
+    }
+
+    /// Warnings about these settings in `file`.
+    func warnings(file: URL) -> [String] {
+        var warnings: [String] = []
+        if hasGitAccessMode {
+            warnings.append("""
+            moat no longer supports read-only .git directories, and ignores \
+            "gitAccessMode" in \(file.path). You may want to include \
+            instructions about treating git as read-only to your agent \
+            instructions, such as a CLAUDE.md.
+            """)
+        }
+        return warnings
     }
 }

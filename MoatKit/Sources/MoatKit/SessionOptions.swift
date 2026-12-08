@@ -1,10 +1,5 @@
 import Foundation
 
-public enum GitAccessMode: String, Codable, CaseIterable, Sendable {
-    case read
-    case write
-}
-
 /// Options for a moat session, as given by the user (e.g., as the
 /// `sessionDefaults` in `~/.config/moat/settings.json`). Paths are unvalidated.
 public struct SessionOptions: Equatable, Codable, Sendable {
@@ -14,8 +9,6 @@ public struct SessionOptions: Equatable, Codable, Sendable {
     public var permissionMode: String = "auto"
     /// Claude model for the session.
     public var model: String = "opus"
-    /// Whether to mount the git directory read-only or read-write.
-    public var gitAccessMode: GitAccessMode = .read
     /// Number of CPUs for the VM.
     public var cpus: Int = 2
     /// Memory for the VM.
@@ -49,9 +42,6 @@ public struct SessionOptions: Equatable, Codable, Sendable {
         model = try container
             .decodeIfPresent(String.self, forKey: .model)
             ?? model
-        gitAccessMode = try container
-            .decodeIfPresent(GitAccessMode.self, forKey: .gitAccessMode)
-            ?? gitAccessMode
         cpus = try container
             .decodeIfPresent(Int.self, forKey: .cpus)
             ?? cpus
