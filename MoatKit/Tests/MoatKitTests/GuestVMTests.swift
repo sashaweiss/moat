@@ -467,6 +467,33 @@ struct GuestVMTests {
         #expect(try fixture.read(claudeMD) == claudePrologue)
     }
 
+    /// The rules directory mounted by `spec`, if any.
+    func rulesMount(spec: VMLaunchSpec) -> Mount? {
+        spec.mounts.first { $0.destination == "/home/robot/.claude/rules" }
+    }
+
+    @Test
+    func hostRulesAreMounted() async throws {
+        #expect(rulesMount(spec: try await prepare()) == nil)
+
+        let rules = try fixture.makeDirectory("dotfiles/rules", base: fixture.home)
+        let hostRules = fixture.home.appendingPathComponent(".claude/rules")
+        try FileManager.default.createDirectory(
+            at: hostRules.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+        )
+        try FileManager.default.createSymbolicLink(at: hostRules, withDestinationURL: rules)
+        let mount = rulesMount(spec: try await prepare())
+        #expect(mount?.source.path == Filesystem.resolveSymlinks(rules).path)
+        #expect(mount?.access == .readOnly)
+    }
+
+    @Test
+    func hostRulesArentMountedWhenNotCopying() async throws {
+        try fixture.makeDirectory(".claude/rules", base: fixture.home)
+        #expect(rulesMount(spec: try await prepare { $0.copyHostAgentConfigs = false }) == nil)
+    }
+
     @Test
     func gitDirectoriesInTheWorkspaceArentMountedSeparately() async throws {
         try await fixture.git("init", "-q", ".", directory: fixture.workspace)

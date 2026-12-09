@@ -295,29 +295,41 @@ public struct GuestVM: Sendable {
         let claudeMDFile = agentDirectory.appendingPathComponent("CLAUDE.md")
         try claudeMD.write(to: claudeMDFile, atomically: false, encoding: .utf8)
 
+        var mounts: [Mount] = [
+            Mount(
+                source: stateDirectory,
+                destination: vmConfigDirectory,
+                access: .readWrite,
+            ),
+            Mount(
+                source: credentialsFile,
+                destination: "\(vmConfigDirectory)/.credentials.json",
+                access: .readWrite,
+            ),
+            Mount(
+                source: claudeJSONFile,
+                destination: "\(Self.vmHomeDirectory)/.claude.json",
+                access: .readWrite,
+            ),
+            Mount(
+                source: claudeMDFile,
+                destination: "\(vmConfigDirectory)/CLAUDE.md",
+                access: .readOnly,
+            ),
+        ]
+
+        // Mount the host's rules alongside its CLAUDE.md.
+        let hostRulesDirectory = hostConfigDirectory.appendingPathComponent("rules")
+        if options.copyHostAgentConfigs, Filesystem.isDirectory(hostRulesDirectory) {
+            mounts.append(Mount(
+                source: Filesystem.resolveSymlinks(hostRulesDirectory),
+                destination: "\(vmConfigDirectory)/rules",
+                access: .readOnly,
+            ))
+        }
+
         return (
-            mounts: [
-                Mount(
-                    source: stateDirectory,
-                    destination: vmConfigDirectory,
-                    access: .readWrite,
-                ),
-                Mount(
-                    source: credentialsFile,
-                    destination: "\(vmConfigDirectory)/.credentials.json",
-                    access: .readWrite,
-                ),
-                Mount(
-                    source: claudeJSONFile,
-                    destination: "\(Self.vmHomeDirectory)/.claude.json",
-                    access: .readWrite,
-                ),
-                Mount(
-                    source: claudeMDFile,
-                    destination: "\(vmConfigDirectory)/CLAUDE.md",
-                    access: .readOnly,
-                ),
-            ],
+            mounts: mounts,
             arguments: [
                 "--permission-mode",
                 options.permissionMode,
