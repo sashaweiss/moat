@@ -19,9 +19,9 @@ struct SessionOptionsTests {
 
     @Test
     func missingKeysAreDefaults() throws {
-        let options = try decode(#"{"model": "sonnet"}"#)
+        let options = try decode(#"{"claude": {"model": "sonnet"}}"#)
         var expected = SessionOptions()
-        expected.model = "sonnet"
+        expected.claude.model = "sonnet"
         #expect(options == expected)
     }
 
@@ -34,10 +34,9 @@ struct SessionOptionsTests {
             "cpus": 4,
             "envFile": "~/tokens.env",
             "image": "moat:swift",
-            "memory": "8G",
-            "model": "sonnet",
+            "claude": {"model": "sonnet", "permissionMode": "plan"},
             "copyHostAgentConfigs": false,
-            "permissionMode": "plan",
+            "memory": "8G",
             "someFutureKey": 42
         }
         """)
@@ -46,16 +45,17 @@ struct SessionOptionsTests {
         #expect(options.envFile == "~/tokens.env")
         #expect(options.image == "moat:swift")
         #expect(options.memory == "8G")
-        #expect(options.model == "sonnet")
+        #expect(options.claude.model == "sonnet")
         #expect(options.agent == .claude)
         #expect(options.copyHostAgentConfigs == false)
-        #expect(options.permissionMode == "plan")
+        #expect(options.claude.permissionMode == "plan")
     }
 
     @Test(arguments: [
         "{",
         "[]",
-        #"{"model": 3}"#,
+        #"{"claude": {"model": 3}}"#,
+        #"{"claude": "opus"}"#,
         #"{"agent": "codex"}"#,
         #"{"copyHostAgentConfigs": 1}"#,
         #"{"copyHostAgentConfigs": "yes"}"#,

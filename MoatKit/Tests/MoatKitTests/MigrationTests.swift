@@ -47,6 +47,8 @@ struct MigrationTests {
         try fixture.write("1\n", path: ".config/moat/state-version", base: fixture.home)
         #expect(try migrator.nextMigration() == .agentState)
         try fixture.write("2", path: ".config/moat/state-version", base: fixture.home)
+        #expect(try migrator.nextMigration() == .claudeSettings)
+        try fixture.write("3", path: ".config/moat/state-version", base: fixture.home)
         #expect(try migrator.nextMigration() == nil)
     }
 
@@ -62,6 +64,7 @@ struct MigrationTests {
     func runRecordsVersion() throws {
         try fixture.makeDirectory(".config/moat", base: fixture.home)
         try migrator.run(.agentState)
+        try migrator.run(.claudeSettings)
         #expect(try migrator.nextMigration() == nil)
     }
 
@@ -94,7 +97,7 @@ struct MigrationTests {
 
         try migrator.run(.agentState)
         #expect(try fixture.read(environment.claudeCredentialsFile) == "secret")
-        #expect(try migrator.nextMigration() == nil)
+        #expect(try migrator.nextMigration() == .claudeSettings)
     }
 
     // MARK: - agentState
@@ -212,6 +215,71 @@ struct MigrationTests {
             base: fixture.home,
         )
         try migrator.run(.agentState)
+        #expect(try fixture.read(file) == contents)
+    }
+
+    // MARK: - claudeSettings
+
+    @Test
+    @MainActor
+    func claudeSettingsMovesClaudeKeys() throws {
+        try fixture.write(
+            """
+            {
+                // JSON5 is allowed.
+                "gitPath": "/opt/bin/git",
+                "sessionDefaults": {
+                    "cpus": 4,
+                    "model": "sonnet",
+                    "permissionMode": "plan",
+                },
+            }
+            """,
+            path: ".config/moat/settings.json",
+            base: fixture.home,
+        )
+        try migrator.run(.claudeSettings)
+
+        let settings = try fixture.readJSON(fixture.environment.settingsFile)
+        let sessionDefaults = settings["sessionDefaults"] as? NSDictionary
+        #expect(sessionDefaults?["model"] == nil)
+        #expect(sessionDefaults?["permissionMode"] == nil)
+        let settingsManager = try SettingsManager.load(environment: fixture.environment)
+        #expect(settingsManager.sessionOptions.claude.model == "sonnet")
+        #expect(settingsManager.sessionOptions.claude.permissionMode == "plan")
+        #expect(settingsManager.sessionOptions.cpus == 4)
+        #expect(settingsManager.hostSettings.gitPath == "/opt/bin/git")
+    }
+
+    @Test
+    @MainActor
+    func claudeSettingsMovesOnlyThePresentKeys() throws {
+        try fixture.write(
+            #"{"sessionDefaults": {"model": "sonnet"}}"#,
+            path: ".config/moat/settings.json",
+            base: fixture.home,
+        )
+        try migrator.run(.claudeSettings)
+
+        let settings = try fixture.readJSON(fixture.environment.settingsFile)
+        let sessionDefaults = settings["sessionDefaults"] as? NSDictionary
+        #expect(sessionDefaults?["claude"] as? NSDictionary == ["model": "sonnet"])
+    }
+
+    @Test
+    func claudeSettingsLeavesSettingsWithoutClaudeKeys() throws {
+        let contents = """
+        {
+            // Untouched.
+            "sessionDefaults": {"cpus": 4}
+        }
+        """
+        let file = try fixture.write(
+            contents,
+            path: ".config/moat/settings.json",
+            base: fixture.home,
+        )
+        try migrator.run(.claudeSettings)
         #expect(try fixture.read(file) == contents)
     }
 }

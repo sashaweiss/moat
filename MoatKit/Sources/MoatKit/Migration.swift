@@ -10,6 +10,9 @@ public enum Migration: Int, CaseIterable, Sendable {
     /// Claude's shared credentials under `~/.config/moat/agents`; and renames
     /// the `copyHostClaudeConfigs` setting to `copyHostAgentConfigs`.
     case agentState = 2
+    /// Moves the Claude-specific `permissionMode` and `model` settings under
+    /// `claude`.
+    case claudeSettings = 3
 
     /// The latest migration, which new state starts at.
     static var latest: Migration {
@@ -30,6 +33,11 @@ public enum Migration: Int, CaseIterable, Sendable {
             moat now stores session state per agent. Reorganize \
             \(environment.moatDirectory.path)? Stop any running moat sessions \
             first.
+            """
+        case .claudeSettings:
+            """
+            moat now keeps Claude-specific settings under "claude". Update \
+            \(environment.settingsFile.path)?
             """
         }
     }
@@ -88,6 +96,8 @@ public struct Migrator: Sendable {
             try migrateMoatDirectory()
         case .agentState:
             try migrateAgentState()
+        case .claudeSettings:
+            try migrateClaudeSettings()
         }
         try record(version: migration)
     }
@@ -120,7 +130,13 @@ public struct Migrator: Sendable {
     private func migrateAgentState() throws {
         let fileManager = FileManager.default
 
-        try renameSetting(from: "copyHostClaudeConfigs", to: "copyHostAgentConfigs")
+        try editSessionDefaults { sessionDefaults in
+            guard let value = sessionDefaults.removeValue(forKey: "copyHostClaudeConfigs") else {
+                return false
+            }
+            sessionDefaults["copyHostAgentConfigs"] = value
+            return true
+        }
 
         let credentialsFile = environment.moatDirectory.appendingPathComponent("credentials.json")
         if fileManager.fileExists(atPath: credentialsFile.path) {
@@ -202,9 +218,27 @@ public struct Migrator: Sendable {
         }
     }
 
-    /// Renames the `sessionDefaults` key `from` to `to` in `settings.json`,
-    /// if it's there.
-    private func renameSetting(from oldKey: String, to newKey: String) throws {
+    // MARK: - claudeSettings
+
+    private func migrateClaudeSettings() throws {
+        try editSessionDefaults { sessionDefaults in
+            var claude: [String: JSONValue] = [:]
+            for key in ["model", "permissionMode"] {
+                claude[key] = sessionDefaults.removeValue(forKey: key)
+            }
+            guard !claude.isEmpty else {
+                return false
+            }
+            sessionDefaults["claude"] = .object(claude)
+            return true
+        }
+    }
+
+    // MARK: - Settings
+
+    /// Applies `edit` to the `sessionDefaults` in `settings.json`, if it has
+    /// any, and saves the result if `edit` returns true.
+    private func editSessionDefaults(_ edit: (inout [String: JSONValue]) -> Bool) throws {
         let file = Filesystem.resolveSymlinks(environment.settingsFile)
         guard Filesystem.isFile(file) else {
             return
@@ -220,11 +254,10 @@ public struct Migrator: Sendable {
         guard
             case .object(var topLevel) = settings,
             case .object(var sessionDefaults) = topLevel["sessionDefaults"],
-            let value = sessionDefaults.removeValue(forKey: oldKey)
+            edit(&sessionDefaults)
         else {
             return
         }
-        sessionDefaults[newKey] = value
         topLevel["sessionDefaults"] = .object(sessionDefaults)
 
         let encoder = JSONEncoder()

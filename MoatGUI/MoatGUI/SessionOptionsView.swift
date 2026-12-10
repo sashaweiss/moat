@@ -1,10 +1,12 @@
 import MoatKit
 import SwiftUI
 
-/// Edits `options` for sessions, split between General and Advanced tabs.
+/// Edits `options` for sessions, split between General, Agent-specific, and
+/// Advanced tabs.
 struct SessionOptionsView: View {
     private enum Tab {
         case general
+        case agentSpecific
         case advanced
     }
 
@@ -41,6 +43,7 @@ struct SessionOptionsView: View {
         VStack(spacing: 8) {
             Picker("Options", selection: $tab) {
                 Text("General").tag(Tab.general)
+                Text("Agent-specific").tag(Tab.agentSpecific)
                 Text("Advanced").tag(Tab.advanced)
             }
             .pickerStyle(.segmented)
@@ -51,6 +54,9 @@ struct SessionOptionsView: View {
                 ZStack(alignment: .topLeading) {
                     tabContent(tab: .general) {
                         generalOptions
+                    }
+                    tabContent(tab: .agentSpecific) {
+                        agentSpecificOptions
                     }
                     tabContent(tab: .advanced) {
                         advancedOptions
@@ -102,12 +108,6 @@ struct SessionOptionsView: View {
             }
             optionRow(title: "Extra skills:", alignment: .top) {
                 skillsField
-            }
-            switch options.agent {
-            case .claude:
-                optionRow(title: "Permission mode:") {
-                    permissionModeField
-                }
             }
         }
     }
@@ -241,8 +241,26 @@ struct SessionOptionsView: View {
             .contentShape(Rectangle())
     }
 
+    // MARK: - Agent-specific options
+
+    private var agentSpecificOptions: some View {
+        Grid(alignment: .leading, verticalSpacing: 12) {
+            switch options.agent {
+            case .claude:
+                optionRow(title: "Model:") {
+                    TextField("Model", text: $options.claude.model)
+                        .labelsHidden()
+                        .frame(width: 200)
+                }
+                optionRow(title: "Permission mode:") {
+                    permissionModeField
+                }
+            }
+        }
+    }
+
     private var permissionModeField: some View {
-        Picker("Permission mode", selection: $options.permissionMode) {
+        Picker("Permission mode", selection: $options.claude.permissionMode) {
             ForEach(permissionModes, id: \.self) { mode in
                 Text(mode).tag(mode)
             }
@@ -254,10 +272,10 @@ struct SessionOptionsView: View {
     /// The permission modes to offer, including `options`' if Claude Code's
     /// list doesn't have it.
     private var permissionModes: [String] {
-        if Self.claudePermissionModes.contains(options.permissionMode) {
+        if Self.claudePermissionModes.contains(options.claude.permissionMode) {
             Self.claudePermissionModes
         } else {
-            Self.claudePermissionModes + [options.permissionMode]
+            Self.claudePermissionModes + [options.claude.permissionMode]
         }
     }
 
@@ -267,11 +285,6 @@ struct SessionOptionsView: View {
         Grid(alignment: .leading, verticalSpacing: 12) {
             optionRow(title: "Image:") {
                 imageField
-            }
-            optionRow(title: "Model:") {
-                TextField("Model", text: $options.model)
-                    .labelsHidden()
-                    .frame(width: 200)
             }
             optionRow(title: "CPUs:") {
                 HStack(spacing: 4) {

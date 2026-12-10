@@ -55,6 +55,15 @@ struct MoatCommand: AsyncParsableCommand {
     )
     var addWorkspaces: [String] = []
 
+    @Option(help: ArgumentHelp(
+        "Claude model for the session; defaults to the latest Opus (default: opus)",
+        valueName: "model",
+    ))
+    var claudeModel: String?
+
+    @Option(help: ArgumentHelp("Claude Code permission mode (default: auto)", valueName: "mode"))
+    var claudePermissionMode: String?
+
     @Flag(
         inversion: .prefixedNo,
         help: "copy the host's agent configs, like ~/.claude/settings.json and CLAUDE.md, into the session (default: true)",
@@ -79,12 +88,6 @@ struct MoatCommand: AsyncParsableCommand {
     @Option(help: "memory for the VM, e.g. 8G (default: 4G)")
     var memory: String?
 
-    @Option(help: "Claude model for the session; defaults to the latest Opus (default: opus)")
-    var model: String?
-
-    @Option(help: "Claude Code permission mode; only applies to Claude (default: auto)")
-    var permissionMode: String?
-
     @Argument(parsing: .allUnrecognized, help: .hidden)
     var agentArguments: [String] = []
 
@@ -102,7 +105,7 @@ struct MoatCommand: AsyncParsableCommand {
         case .claude:
             print("""
             moat: run claude in "\(workspace.name)" with permission mode \
-            "\(options.permissionMode)"?
+            "\(options.claude.permissionMode)"?
             """)
         }
         for addedWorkspace in options.addWorkspaces {
@@ -249,6 +252,12 @@ struct MoatCommand: AsyncParsableCommand {
         }
         options.addSkills += addSkills
         options.addWorkspaces += addWorkspaces
+        if let claudeModel {
+            options.claude.model = claudeModel
+        }
+        if let claudePermissionMode {
+            options.claude.permissionMode = claudePermissionMode
+        }
         if let copyHostAgentConfigs {
             options.copyHostAgentConfigs = copyHostAgentConfigs
         }
@@ -263,12 +272,6 @@ struct MoatCommand: AsyncParsableCommand {
         }
         if let memory {
             options.memory = memory
-        }
-        if let model {
-            options.model = model
-        }
-        if let permissionMode {
-            options.permissionMode = permissionMode
         }
         return options
     }

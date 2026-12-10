@@ -5,10 +5,8 @@ import Foundation
 public struct SessionOptions: Equatable, Codable, Sendable {
     /// The agent to run in the VM.
     public var agent: Agent = .claude
-    /// Claude Code permission mode. Only applies to Claude.
-    public var permissionMode: String = "auto"
-    /// Claude model for the session.
-    public var model: String = "opus"
+    /// Settings for when `agent` is Claude.
+    public var claude = ClaudeSettings()
     /// Number of CPUs for the VM.
     public var cpus: Int = 2
     /// Memory for the VM.
@@ -36,12 +34,9 @@ public struct SessionOptions: Equatable, Codable, Sendable {
         agent = try container
             .decodeIfPresent(Agent.self, forKey: .agent)
             ?? agent
-        permissionMode = try container
-            .decodeIfPresent(String.self, forKey: .permissionMode)
-            ?? permissionMode
-        model = try container
-            .decodeIfPresent(String.self, forKey: .model)
-            ?? model
+        claude = try container
+            .decodeIfPresent(ClaudeSettings.self, forKey: .claude)
+            ?? claude
         cpus = try container
             .decodeIfPresent(Int.self, forKey: .cpus)
             ?? cpus
@@ -77,5 +72,29 @@ public struct SessionOptions: Equatable, Codable, Sendable {
             warnings.append("env file not found, ignoring: \(envFile)")
         }
         return warnings
+    }
+}
+
+// MARK: -
+
+/// Claude-specific options, under `claude` in `SessionOptions`. Missing keys
+/// get defaults.
+public struct ClaudeSettings: Equatable, Codable, Sendable {
+    /// Claude Code permission mode.
+    public var permissionMode: String = "auto"
+    /// Claude model for the session.
+    public var model: String = "opus"
+
+    public init() {}
+
+    public init(from decoder: any Decoder) throws {
+        self.init()
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        permissionMode = try container
+            .decodeIfPresent(String.self, forKey: .permissionMode)
+            ?? permissionMode
+        model = try container
+            .decodeIfPresent(String.self, forKey: .model)
+            ?? model
     }
 }

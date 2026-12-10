@@ -254,8 +254,8 @@ struct GuestVMTests {
     @Test
     func spec() async throws {
         let spec = try await prepare(agentArguments: ["--resume", "-c"]) {
-            $0.permissionMode = "plan"
-            $0.model = "sonnet"
+            $0.claude.permissionMode = "plan"
+            $0.claude.model = "sonnet"
             $0.cpus = 4
             $0.memory = "8G"
         }

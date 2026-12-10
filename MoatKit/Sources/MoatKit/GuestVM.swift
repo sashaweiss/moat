@@ -332,9 +332,9 @@ public struct GuestVM: Sendable {
             mounts: mounts,
             arguments: [
                 "--permission-mode",
-                options.permissionMode,
+                options.claude.permissionMode,
                 "--model",
-                options.model,
+                options.claude.model,
             ] + workspaces.dropFirst().flatMap { ["--add-dir", $0.path] },
         )
     }

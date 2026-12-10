@@ -39,7 +39,7 @@ struct SettingsManagerTests {
                 "containerPath": "/opt/bin/container",
                 "gitPath": "/opt/bin/git",
                 "sessionDefaults": {
-                    "model": "sonnet"
+                    "claude": {"model": "sonnet"}
                 }
             }
             """,
@@ -47,7 +47,7 @@ struct SettingsManagerTests {
             base: fixture.home,
         )
         try settingsManager.load()
-        #expect(settingsManager.sessionOptions.model == "sonnet")
+        #expect(settingsManager.sessionOptions.claude.model == "sonnet")
         #expect(
             settingsManager.hostSettings.containerPath == "/opt/bin/container",
         )
@@ -84,7 +84,7 @@ struct SettingsManagerTests {
     @Test
     func failedLoadKeepsCurrentSettings() throws {
         let url = try fixture.write(
-            #"{"sessionDefaults": {"model": "sonnet"}}"#,
+            #"{"sessionDefaults": {"claude": {"model": "sonnet"}}}"#,
             path: ".config/moat/settings.json",
             base: fixture.home,
         )
@@ -98,14 +98,14 @@ struct SettingsManagerTests {
             try settingsManager.load()
         }
         #expect(invalidSettingsFilePath(error) == url.path)
-        #expect(settingsManager.sessionOptions.model == "sonnet")
+        #expect(settingsManager.sessionOptions.claude.model == "sonnet")
         #expect(settingsManager.hostSettings == HostSettings())
     }
 
     @Test(arguments: [
         "{",
         #"{"gitPath": 1}"#,
-        #"{"sessionDefaults": {"model": 3}}"#,
+        #"{"sessionDefaults": {"claude": {"model": 3}}}"#,
         #"{"sessionDefaults": "opus"}"#,
     ])
     func invalidSettingsFile(json: String) throws {
@@ -123,7 +123,7 @@ struct SettingsManagerTests {
     @Test
     func sessionOptionsAreOnlyReadFromSessionDefaults() throws {
         try fixture.write(
-            #"{"model": "sonnet"}"#,
+            #"{"claude": {"model": "sonnet"}}"#,
             path: ".config/moat/settings.json",
             base: fixture.home,
         )
@@ -139,7 +139,7 @@ struct SettingsManagerTests {
                 // Comments, unquoted keys, and trailing commas are fine.
                 gitPath: "/opt/bin/git",
                 sessionDefaults: {
-                    model: "sonnet",
+                    claude: {model: "sonnet"},
                 },
             }
             """,
@@ -148,13 +148,13 @@ struct SettingsManagerTests {
         )
         try settingsManager.load()
         #expect(settingsManager.hostSettings.gitPath == "/opt/bin/git")
-        #expect(settingsManager.sessionOptions.model == "sonnet")
+        #expect(settingsManager.sessionOptions.claude.model == "sonnet")
     }
 
     @Test
     func saveWritesSettingsThatLoad() throws {
         var sessionOptions = SessionOptions()
-        sessionOptions.model = "sonnet"
+        sessionOptions.claude.model = "sonnet"
         sessionOptions.envFile = "/tokens.env"
         var hostSettings = HostSettings()
         hostSettings.containerPath = "/opt/bin/container"
@@ -180,7 +180,7 @@ struct SettingsManagerTests {
             """
             {
                 gitPath: "/opt/bin/git",
-                sessionDefaults: {model: "sonnet"},
+                sessionDefaults: {claude: {model: "sonnet"}},
             }
             """,
             path: ".config/moat/settings.json",
@@ -200,7 +200,7 @@ struct SettingsManagerTests {
         #expect(
             settingsManager.hostSettings.containerPath == "/opt/bin/container",
         )
-        #expect(settingsManager.sessionOptions.model == "sonnet")
+        #expect(settingsManager.sessionOptions.claude.model == "sonnet")
         #expect(settingsManager.sessionOptions.cpus == 4)
     }
 
@@ -223,7 +223,7 @@ struct SettingsManagerTests {
         try settingsManager.load()
 
         var sessionOptions = settingsManager.sessionOptions
-        sessionOptions.model = "sonnet"
+        sessionOptions.claude.model = "sonnet"
         try settingsManager.save(sessionOptions: sessionOptions)
 
         #expect(
@@ -234,6 +234,6 @@ struct SettingsManagerTests {
             environment: fixture.environment,
         )
         #expect(reloaded.hostSettings.gitPath == "/opt/bin/git")
-        #expect(reloaded.sessionOptions.model == "sonnet")
+        #expect(reloaded.sessionOptions.claude.model == "sonnet")
     }
 }
