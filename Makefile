@@ -7,7 +7,7 @@
 
 CONTAINER := container
 
-.PHONY: install test release image image-swift container-system
+.PHONY: install test format release image image-swift container-system
 
 install:
 	swift build --package-path MoatCLI -c release
@@ -18,6 +18,9 @@ test:
 	swift test --package-path MoatRelease
 	xcodebuild build -project MoatGUI/MoatGUI.xcodeproj -scheme MoatGUI \
 		-destination platform=macOS -skipPackagePluginValidation
+
+format:
+	swiftformat .
 
 # Set VERBOSE (e.g., `make release VERBOSE=1`) to show each step's output.
 VERBOSE :=
